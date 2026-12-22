@@ -1,0 +1,10 @@
+{
+  "name": "Clearspeak interview practice",
+  "short_name": "Clearspeak",
+  "description": "Practise job interviews out loud.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f5f1",
+  "theme_color": "#1f5f5b",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -23,6 +23,7 @@ export class RealtimeEngine extends Emitter {
     this.setState('connecting');
     this.ctx = new (window.AudioContext || window.webkitAudioContext)();
     this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (this.state === 'ended') { this.stop(); return; } // the user left while the microphone prompt was open
     this.micMeter = new LevelMeter(this.ctx, this.mic);
 
     const pc = (this.pc = new RTCPeerConnection());

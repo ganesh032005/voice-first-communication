@@ -1,13 +1,13 @@
 // Coaching modes, scenarios, AI instructions and the scripted (no-key) coach.
 
 export const GOALS = [
+  { id: 'interview', label: 'Prepare for job interviews', keywords: ['interview', 'job', 'hiring', 'career'] },
   { id: 'clarity', label: 'Speak more clearly', keywords: ['clear', 'clarity', 'understand', 'mumble'] },
   { id: 'fillers', label: 'Use fewer filler words', keywords: ['filler', 'um', 'uh', 'like'] },
   { id: 'confidence', label: 'Sound more confident', keywords: ['confident', 'confidence', 'nervous', 'anxious', 'shy'] },
   { id: 'structure', label: 'Structure my answers', keywords: ['structure', 'organi', 'ramble', 'point', 'concise'] },
   { id: 'pacing', label: 'Pace myself', keywords: ['pace', 'fast', 'slow', 'speed', 'rush'] },
   { id: 'listening', label: 'Listen and respond better', keywords: ['listen', 'respond', 'follow'] },
-  { id: 'interview', label: 'Prepare for job interviews', keywords: ['interview', 'job', 'hiring', 'career'] },
   { id: 'difficult', label: 'Handle difficult conversations', keywords: ['difficult', 'conflict', 'feedback', 'hard conversation', 'boss', 'argument', 'tough'] },
 ];
 
@@ -22,9 +22,9 @@ export const SKILLS = [
 ];
 
 export const DIFFICULTIES = {
-  easy: { label: 'Gentle', ai: 'Be very patient and encouraging. Ask simple, open questions. Wait for the user to finish. Never interrupt.' },
-  medium: { label: 'Realistic', ai: 'Behave like a realistic, reasonable person. Ask natural follow-up questions and probe vague answers once.' },
-  hard: { label: 'Challenging', ai: 'Be demanding but fair. Probe vague answers, ask for specifics and numbers, push back once on weak points, and keep the pace brisk.' },
+  easy: { label: 'Gentle', ai: 'Be very patient and encouraging. Ask simple, open questions. Wait for the user to finish. Never interrupt.', short: 'Be warm, patient and encouraging.' },
+  medium: { label: 'Realistic', ai: 'Behave like a realistic, reasonable person. Ask natural follow-up questions and probe vague answers once.', short: 'Be a realistic, reasonable person.' },
+  hard: { label: 'Challenging', ai: 'Be demanding but fair. Probe vague answers, ask for specifics and numbers, push back once on weak points, and keep the pace brisk.', short: 'Be hard to convince, but fair. Ask for specifics.' },
 };
 
 export const ACCENTS = [
@@ -35,6 +35,16 @@ export const ACCENTS = [
   { id: 'en-IE', label: 'Irish English' },
   { id: 'en-ZA', label: 'South African English' },
 ];
+
+// The kind of English someone most likely speaks. Many people leave their browser set to US English, so the time zone counts too.
+const ENGLISH_BY_ZONE = [[/^Asia\/(Kolkata|Calcutta)$/, 'en-IN'], [/^Europe\/(London|Belfast)$/, 'en-GB'], [/^Europe\/Dublin$/, 'en-IE'], [/^Australia\//, 'en-AU'], [/^Africa\/Johannesburg$/, 'en-ZA']];
+export function guessSpeechLang(language = navigator.language, zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const set = ACCENTS.find((a) => a.id.toLowerCase() === String(language).toLowerCase());
+  if (set && set.id !== 'en-US') return set.id;
+  return ENGLISH_BY_ZONE.find(([re]) => re.test(zone))?.[1] || 'en-US';
+}
+// Used to recognise the user's speech. Separate from the accent of the coach's voice.
+export const speechLangOf = (profile) => profile.speechLang || (profile.accent && profile.accent !== 'en-US' ? profile.accent : guessSpeechLang());
 
 export const AI_VOICES = [
   { id: 'marin', label: 'Marin', note: 'warm, natural (recommended)' },
@@ -150,6 +160,14 @@ ${accent && accent.id !== 'en-US' ? `- If you are able to, speak with a natural 
 
 START: Open the conversation in character with one short line that sets the scene, then wait for the user.
 If you receive a note that time is almost up, wrap up warmly and naturally within one or two turns.`;
+}
+
+// The same scene in a quarter of the words, for a small model that runs on a laptop: it reads slowly, and long rules confuse it.
+export function buildShortInstructions({ scenario, profile }) {
+  const diff = DIFFICULTIES[profile.difficulty] || DIFFICULTIES.medium;
+  return `You are role-playing a spoken conversation with the user. ${scenario.setup}
+The user is: ${scenario.userRole}. You are: ${scenario.aiRole}. ${diff.short}
+Stay in your role. Talk like a real person, in simple everyday English. React to what the user just said, then ask one short question about it. Never give advice about how they speak. No lists and no emojis.`;
 }
 
 // Recommend an exercise from goals, available time and history.

@@ -1,4 +1,6 @@
 // Local-only storage in IndexedDB. Nothing here leaves the user's device.
+import { hasWords, withoutWords } from './interview/session.js';
+
 const DB_NAME = 'clearspeak';
 const VERSION = 1;
 let dbPromise;
@@ -35,12 +37,17 @@ async function tx(store, mode, fn) {
 export const DEFAULT_PROFILE = {
   onboarded: false,
   name: '',
-  goals: [],
+  goals: ['interview'],
   minutes: 5,
   voice: 'marin',
   speed: 1,
-  accent: 'en-US',
+  accent: 'en-US',          // the coach's voice
+  localSpeech: false,       // recognise speech on this computer instead of the browser's online service
+  speechLang: '',           // the user's own English, for speech recognition. '' = guess from the browser and time zone
   difficulty: 'medium',
+  patience: 'normal',       // how long the interviewer waits when you pause
+  aiProvider: '',           // '' = the server's default, 'none' = built-in coach only
+  interview: null,          // last mock interview setup
   saveTranscripts: true,
   recordAudio: false,
   showCaptions: true,
@@ -73,7 +80,7 @@ export async function deleteAllAudio() {
 }
 export async function deleteAllTranscripts() {
   const sessions = await listSessions();
-  for (const s of sessions) if (s.transcript) await saveSession({ ...s, transcript: null });
+  for (const s of sessions) if (hasWords(s)) await saveSession(withoutWords(s));
 }
 
 export async function deleteEverything() {

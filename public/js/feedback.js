@@ -4,12 +4,12 @@ import { FILLERS, words } from './metrics.js';
 
 const clamp = (n) => Math.max(1, Math.min(5, Math.round(Number(n) || 3)));
 
-export async function getFeedback({ transcript, metrics, scenarioText, goals, useAI }) {
+export async function getFeedback({ transcript, metrics, scenarioText, goals, useAI, provider }) {
   if (useAI) {
     try {
       const r = await fetch('/api/feedback', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript, metrics, scenario: scenarioText, goals }),
+        body: JSON.stringify({ provider, transcript, metrics, scenario: scenarioText, goals }),
       });
       if (r.ok) return normalise(await r.json(), 'ai');
       console.warn('AI feedback unavailable, using built-in analysis', r.status);
@@ -102,7 +102,7 @@ export function localFeedback(transcript, m, goals = []) {
     confidence: `${m.hedgeTotal} hedging phrase${m.hedgeTotal === 1 ? '' : 's'} such as "I think" or "maybe".`,
     clarity: 'Estimated from pace, fillers and structure together.',
     listening: `You referred back to the other speaker's words in ${m.referencedCoachTurns} of ${Math.max(0, m.userTurns - 1)} replies and asked ${m.questionsAsked} question${m.questionsAsked === 1 ? '' : 's'}.`,
-    tone: 'Tone is hard to judge from a transcript alone. Connect an OpenAI key for AI tone analysis.',
+    tone: 'Tone is hard to judge from a transcript alone, so this stays neutral.',
   };
   const scores = Object.fromEntries(SKILLS.map((k) => [k.id, { score: s[k.id], observation: obs[k.id] }]));
 

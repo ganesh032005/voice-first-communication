@@ -1,5 +1,6 @@
-import { GOALS, recommend } from '../scenarios.js';
-import { esc, LevelMeter } from '../util.js';
+import { GOALS, recommend, speechLangOf } from '../scenarios.js';
+import { esc } from '../util.js';
+import { micCheckHTML, bindMicCheck } from './mic-check.js';
 import { voiceSettingsHTML, bindVoiceSettings } from './voice-settings.js';
 import { saveProfile } from '../store.js';
 
@@ -15,6 +16,8 @@ export function renderOnboarding(main, ctx) {
     () => `
       <p class="eyebrow">Welcome to Clearspeak</p>
       <h1>What would you like to get better at?</h1>
+      <label class="field" style="max-width:340px;margin:16px 0 18px"><span>Your name <span class="opt">optional</span></span>
+        <input type="text" data-name maxlength="40" autocomplete="given-name" value="${esc(p.name)}"></label>
       <p class="muted">Pick as many as you like, or press <b>Say it</b> and tell us in your own words.</p>
       <div class="chips" role="group" aria-label="Goals">
         ${GOALS.map((g) => `<button type="button" class="chip" data-goal="${g.id}" aria-pressed="${p.goals.includes(g.id)}">${esc(g.label)}</button>`).join('')}
@@ -45,12 +48,10 @@ export function renderOnboarding(main, ctx) {
       </div>
       <p class="small muted">Everything you save stays in this browser. ${ctx.status.realtime
         ? 'During a session your voice is streamed to OpenAI to run the conversation and create feedback. Clearspeak\'s server does not store it.'
-        : 'In browser-voice mode, speech recognition is handled by your browser (Chrome and Edge use their own online speech service).'}
+        : 'Speech recognition is handled by your browser. Chrome and Edge use their own online speech service, and recent versions of Chrome can also do it on this computer (see Settings).'}
         You can delete any session, or everything, in Settings.</p>
       <h2 style="margin-top:20px">Quick mic check</h2>
-      <div class="row"><button type="button" class="btn" data-mic>🎙 Test microphone</button>
-        <div class="mic-meter" style="flex:1;min-width:160px" aria-hidden="true"><i data-meter></i></div></div>
-      <p class="small muted" data-mic-msg aria-live="polite"></p>`,
+${micCheckHTML}`,
   ];
 
   function render() {
@@ -65,7 +66,7 @@ export function renderOnboarding(main, ctx) {
           ${step ? '<button class="btn ghost" data-back>Back</button>' : '<span></span>'}
           ${step < steps.length - 1
             ? `<button class="btn primary large" data-next ${step === 0 && !p.goals.length ? 'disabled' : ''}>Continue</button>`
-            : '<div class="row"><button class="btn" data-finish="home">Explore first</button><button class="btn primary large" data-finish="start">Start my first practice</button></div>'}
+            : `<div class="row"><button class="btn" data-finish="home">Explore first</button><button class="btn primary large" data-finish="start">${p.goals.includes('interview') ? 'Set up my first interview' : 'Start my first practice'}</button></div>`}
         </div>
       </section>`;
     main.querySelector('h1')?.setAttribute('tabindex', '-1');
@@ -82,12 +83,14 @@ export function renderOnboarding(main, ctx) {
       main.querySelector(`[data-goal="${id}"]`).setAttribute('aria-pressed', String(on));
       if (next) next.disabled = !p.goals.length;
     }
+    main.querySelector('[data-name]')?.addEventListener('input', (e) => { p.name = e.target.value.trim(); });
     const say = main.querySelector('[data-say]');
     if (say) {
       let rec;
       say.addEventListener('click', () => {
         if (rec) { rec.stop(); return; }
-        rec = new SR(); rec.lang = p.accent || 'en-US'; rec.interimResults = true;
+        rec = new SR(); rec.lang = speechLangOf(p); rec.interimResults = true;
+        if (p.localSpeech) rec.processLocally = true;
         say.setAttribute('aria-pressed', 'true'); say.textContent = '■ Listening… tap to stop';
         const heard = main.querySelector('[data-heard]');
         rec.onresult = (e) => {
@@ -110,28 +113,10 @@ export function renderOnboarding(main, ctx) {
     if (voiceRoot) bindVoiceSettings(voiceRoot, p);
     main.querySelectorAll('[data-pref]').forEach((el) => el.addEventListener('change', () => { p[el.dataset.pref] = el.checked; }));
 
-    const micBtn = main.querySelector('[data-mic]');
-    if (micBtn) {
-      let stream, ctxA, raf;
-      micBtn.addEventListener('click', async () => {
-        const msg = main.querySelector('[data-mic-msg]');
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          ctxA = new AudioContext();
-          const meter = new LevelMeter(ctxA, stream);
-          const bar = main.querySelector('[data-meter]');
-          let peak = 0;
-          const loop = () => { const l = meter.level(); peak = Math.max(peak, l); bar.style.width = `${Math.round(l * 100)}%`; raf = requestAnimationFrame(loop); };
-          loop();
-          msg.textContent = 'Say a few words. The bar should move.';
-          micBtn.disabled = true;
-          setTimeout(() => { msg.textContent = peak > 0.08 ? '✓ Your microphone is working.' : 'We could barely hear you. Check your input device or move closer.'; }, 4000);
-        } catch {
-          msg.textContent = 'Microphone access was blocked. Allow it in your browser\'s address bar to practise by voice.';
-        }
-      });
-      const prev = cleanup;
-      cleanup = () => { prev(); cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); ctxA?.close().catch(() => {}); };
+    if (main.querySelector('[data-mic]')) {
+      // Everything is saved at the end. A download that ends later is saved then.
+      const stop = bindMicCheck(main, p, () => { if (ctx.profile.onboarded) { ctx.profile.localSpeech = true; return ctx.persistProfile(); } }, { offerFirst: true }), prev = cleanup;
+      cleanup = () => { prev(); stop(); };
     }
 
     main.querySelector('[data-back]')?.addEventListener('click', () => { step--; render(); });
@@ -140,7 +125,8 @@ export function renderOnboarding(main, ctx) {
       cleanup();
       Object.assign(ctx.profile, p, { onboarded: true, createdAt: ctx.profile.createdAt || Date.now() });
       await saveProfile(ctx.profile);
-      if (b.dataset.finish === 'start') {
+      if (b.dataset.finish === 'start' && p.goals.includes('interview')) location.hash = '#/interview';
+      else if (b.dataset.finish === 'start') {
         const rec = recommend(ctx.profile, ctx.sessions);
         ctx.startPractice({ modeId: rec.modeId, scenario: rec.scenario, minutes: rec.minutes });
       } else location.hash = '#/home';

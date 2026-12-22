@@ -1,5 +1,5 @@
 // The live voice practice screen.
-import { MODES, buildInstructions, ScriptedCoach, GOALS } from '../scenarios.js';
+import { MODES, buildInstructions, buildShortInstructions, ScriptedCoach, GOALS, speechLangOf } from '../scenarios.js';
 import { esc, fmtClock, uid, toast } from '../util.js';
 import { RealtimeEngine } from '../voice-realtime.js';
 import { BrowserEngine, browserSpeechSupport } from '../voice-browser.js';
@@ -7,16 +7,8 @@ import { SessionRecorder } from '../recorder.js';
 import { analyze } from '../metrics.js';
 import { getFeedback } from '../feedback.js';
 import { saveSession, saveAudio, getSession } from '../store.js';
-
-const ICONS = {
-  mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
-  micOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l18 18M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.7 5.2M19 11a7 7 0 0 1-.6 2.8M12 18v3"/></svg>',
-  pause: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>',
-  play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>',
-  cc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10a2.5 2.5 0 1 0 0 4M17 10a2.5 2.5 0 1 0 0 4" stroke-linecap="round"/></svg>',
-  kb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>',
-  end: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-};
+import { activeProvider, warmUp } from '../interview/ai.js';
+import { ICONS } from '../icons.js';
 
 const STATE_TEXT = {
   idle: ['Ready', ''],
@@ -36,6 +28,8 @@ export function renderPractice(main, ctx) {
   const mode = MODES[plan.modeId];
   const scenario = plan.scenario;
   const profile = ctx.profile;
+  // Free AI replies when a provider is set up; otherwise the scripted coach.
+  const ai = ctx.status.realtime ? null : activeProvider(ctx.status, profile);
   let engine, recorder, timerId, rafId, startedAt, elapsed = 0, paused = false, ended = false, wrapNoted = false;
   const turns = [];
   const capEls = new Map();
@@ -60,7 +54,7 @@ export function renderPractice(main, ctx) {
         <a class="btn ghost" href="#/home">Back</a>
         <button class="btn primary large" data-go>🎙 Start talking</button>
       </div>
-      <p class="small muted" style="margin-top:16px">${ctx.status.realtime ? 'Voice: OpenAI Realtime' : 'Voice: browser speech'}${profile.recordAudio ? ' · Audio recording on (stored on this device)' : ''}</p>
+      <p class="small muted" style="margin-top:16px">${ctx.status.realtime ? 'Voice: OpenAI Realtime' : `Coach: ${ai ? `AI, ${esc(ai.label)}` : 'built-in script'}`}${profile.recordAudio ? ' · Audio recording on (stored on this device)' : ''}</p>
     </section>`;
   main.querySelector('h1').focus();
   main.querySelector('[data-go]').addEventListener('click', start);
@@ -106,20 +100,22 @@ export function renderPractice(main, ctx) {
         wire(engine);
         await engine.start({ instructions, voice: profile.voice, speed: profile.speed, difficulty: profile.difficulty, language: profile.accent.slice(0, 2) });
       } else {
-        await startBrowser(instructions);
+        await startBrowser();
       }
     } catch (e) {
+      if (ended) return;
       console.warn(e);
       if (engine?.kind === 'realtime') {
         engine.stop();
         showNotice(e.name === 'NotAllowedError'
           ? 'Microphone access was blocked. Allow it in the address bar for voice practice. For now, you can type your replies.'
           : `Couldn't start the AI voice (${e.message}). Switched to browser speech.`);
-        await startBrowser(instructions);
+        await startBrowser();
       } else {
         showNotice(e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the address bar, or type your replies.' : `Something went wrong: ${e.message}`);
       }
     }
+    if (ended) return;
     startedAt = Date.now();
     if (profile.recordAudio) {
       recorder = new SessionRecorder();
@@ -133,21 +129,30 @@ export function renderPractice(main, ctx) {
     window.clearspeak = { say: (t) => engine?.sendText(t), end: () => end(), engine };
   }
 
-  async function startBrowser(instructions) {
+  const plain = (history) => history.map(({ role, text }) => ({ role, text }));
+  async function startBrowser() {
     const support = browserSpeechSupport();
-    let coach = null;
+    const usesAI = ctx.status.realtime || !!ai;
+    const instructions = (ai && !ai.strong ? buildShortInstructions : buildInstructions)({ mode, scenario, profile, minutes: plan.minutes });
+    let failures = 0; // after two in a row, the scripted coach takes over
     const scripted = new ScriptedCoach(plan.modeId, scenario);
-    let first = true;
+    let opener = ctx.status.realtime ? '' : scripted.opener();
+    if (opener) warmUp(ai, { instructions, history: [{ role: 'coach', text: opener }] });
     engine = new BrowserEngine({
       getReply: async (history, { wrapUp }) => {
-        if (first) { first = false; if (!ctx.status.realtime) return scripted.opener(); }
-        if (ctx.status.realtime && coach !== false) {
+        if (opener) { const line = opener; opener = ''; return line; }
+        if (usesAI && failures < 2) {
           try {
-            const r = await fetch('/api/reply', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ instructions: instructions + (wrapUp ? '\nTime is almost up: wrap up warmly now.' : ''), history: history.length ? history : [{ role: 'user', text: '(The user is ready. Open the conversation.)' }] }) });
-            if (r.ok) return (await r.json()).text;
+            const r = await fetch('/api/reply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(12_000),
+              body: JSON.stringify({ provider: ai?.id, instructions, wrapUp: !!wrapUp, history: plain(history) }) });
+            if (r.ok) {
+              failures = 0;
+              const { text } = await r.json();
+              warmUp(ai, { instructions, history: [...plain(history), { role: 'coach', text }] }); // reads ahead while the coach speaks
+              return text;
+            }
           } catch {}
-          coach = false;
+          failures++;
         }
         const lastUser = [...history].reverse().find((h) => h.role === 'user');
         return scripted.reply(lastUser?.text || '', { wrapUp });
@@ -155,7 +160,7 @@ export function renderPractice(main, ctx) {
     });
     wire(engine);
     if (!support.recognition) setTypeMode(true);
-    await engine.start({ difficulty: profile.difficulty, speed: profile.speed, accent: profile.accent, browserVoice: profile.browserVoice });
+    await engine.start({ difficulty: profile.difficulty, speed: profile.speed, accent: profile.accent, lang: speechLangOf(profile), local: profile.localSpeech, browserVoice: profile.browserVoice });
     if (engine.noMic) setTypeMode(true);
   }
 
@@ -165,6 +170,7 @@ export function renderPractice(main, ctx) {
     e.on('turn', (t) => { const i = turns.findIndex((x) => x.id === t.id && x.role === t.role); if (i >= 0) turns[i] = t; else turns.push(t); });
     e.on('notice', showNotice);
     e.on('error', showNotice);
+    e.on('recognition-lost', () => setTypeMode(true));
   }
 
   function setState(s) {
@@ -322,7 +328,7 @@ export function renderPractice(main, ctx) {
     const feedback = await getFeedback({
       transcript, metrics, goals,
       scenarioText: `${mode.title}: ${scenario.title}. ${scenario.brief} User role: ${scenario.userRole}. AI role: ${scenario.aiRole}. Difficulty: ${profile.difficulty}.`,
-      useAI: ctx.status.realtime,
+      useAI: ctx.status.realtime || !!ai?.strong, provider: ai?.id,
     });
 
     const id = uid();

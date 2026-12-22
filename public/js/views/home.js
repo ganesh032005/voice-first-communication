@@ -1,69 +1,78 @@
-import { MODES, recommend, getScenario, SKILLS } from '../scenarios.js';
-import { esc } from '../util.js';
-import { averageScore } from '../feedback.js';
+import { MODES, recommend, getScenario } from '../scenarios.js';
+import { TYPES, LENGTHS } from '../interview/bank.js';
+import { interviewsOf } from '../interview/session.js';
+import { band } from '../interview/analysis.js';
+import { activeProvider } from '../interview/ai.js';
+import { setupOf, roleOptions, startMock } from './interview-setup.js';
+import { esc, fmtDate } from '../util.js';
 import { streakDays } from './progress.js';
 
 export function renderHome(main, ctx) {
-  const rec = recommend(ctx.profile, ctx.sessions);
-  const mode = MODES[rec.modeId];
-  const last = ctx.sessions[ctx.sessions.length - 1];
+  const setup = setupOf(ctx.profile);
+  const interviews = interviewsOf(ctx.sessions);
+  const last = interviews[interviews.length - 1];
   const totalMin = Math.round(ctx.sessions.reduce((n, s) => n + (s.durationSeconds || 0), 0) / 60);
-  const hour = new Date().getHours();
-  const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const provider = activeProvider(ctx.status, ctx.profile);
+  const length = LENGTHS.find((l) => l.count === setup.count) || LENGTHS[1];
+  const type = TYPES.find((t) => t.id === setup.type) || TYPES[0];
+  const rec = recommend(ctx.profile, ctx.sessions.filter((s) => s.kind !== 'interview'));
+  // With an OpenAI key the live-voice interview scenarios are useful too; otherwise the mock interview replaces them.
+  const modes = Object.values(MODES).filter((m) => m.id !== 'interview' || ctx.status.realtime);
+  const top = last?.report.priorities[0];
 
   main.innerHTML = `
-    <section class="card home-hero" aria-labelledby="rec-title">
-      <div>
-        <p class="eyebrow">${greet} · Recommended for you</p>
-        <h1 id="rec-title">${esc(rec.scenario.title)}</h1>
-        <p>${esc(rec.scenario.brief)}</p>
-        <div class="row small">
-          <span class="pill">${mode.icon} ${esc(rec.kind === 'followup' ? 'Follow-up exercise' : mode.title)}</span>
-          <span class="pill">⏱ ${rec.minutes} min</span>
-          <span class="muted">${esc(rec.reason)}</span>
+    <section class="card home-hero" aria-labelledby="hero-title">
+      <form data-quick>
+        <h1 id="hero-title">${last ? 'Ready for another interview?' : 'Practise your interview out loud'}</h1>
+        <p class="lead">Answer real questions by voice, get follow-ups like a real interviewer would ask, and see exactly what to improve.</p>
+        <div class="row quick">
+          <label class="field">Role you're preparing for
+            <input type="text" name="role" list="roles" maxlength="80" autocomplete="off" placeholder="For example, Java developer" value="${esc(setup.role)}">
+            <datalist id="roles">${roleOptions()}</datalist></label>
+          <button class="btn primary large">Start interview</button>
         </div>
-      </div>
-      <button class="start-orb" data-start-rec aria-label="Start recommended exercise: ${esc(rec.scenario.title)}">
-        <span><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Start talking</span>
-      </button>
+        <p class="small muted" style="margin:10px 0 0">${esc(type.label)}, ${length.count} questions, about ${length.minutes} minutes. <a href="#/interview">Change setup</a></p>
+      </form>
     </section>
 
-    <h2 style="margin:32px 0 12px">Or choose a coaching mode</h2>
-    <div class="grid three">
-      ${Object.values(MODES).map((m) => `
+    ${last ? `<section class="card flat last" aria-label="Your last interview">
+      <span class="score big ${band(last.report.overall).tone}">${last.report.overall}</span>
+      <div><strong>${esc(last.scenarioTitle)}</strong><span class="small muted">${fmtDate(last.startedAt)}${top ? `. Work on next: ${esc(top.title.toLowerCase())}` : ''}</span></div>
+      <a class="btn" href="#/report/${last.id}">Open report</a>
+    </section>` : ''}
+
+    <div class="grid two" style="margin-top:16px">
+      <article class="card go-card"><h2>Practise one question</h2><p class="muted">Pick from the question bank or bring your own. Try it again until it feels natural.</p><a class="btn" href="#/questions">Open question bank</a></article>
+      <article class="card go-card"><h2>Your progress</h2>
+        ${ctx.sessions.length ? `<dl class="mini"><div><dt>Sessions</dt><dd>${ctx.sessions.length}</dd></div><div><dt>Minutes</dt><dd>${totalMin}</dd></div><div><dt>Day streak</dt><dd>${streakDays(ctx.sessions)}</dd></div></dl>` : '<p class="muted">Your scores and trends appear here after your first session.</p>'}
+        <a class="btn" href="#/progress">See progress</a></article>
+    </div>
+
+    <h2 class="section">Other conversations</h2>
+    <div class="grid two">
+      ${modes.map((m) => `
         <article class="card mode-card" aria-labelledby="mode-${m.id}">
-          <div class="icon" aria-hidden="true">${m.icon}</div>
-          <h3 id="mode-${m.id}">${esc(m.title)}</h3>
+          <h3 id="mode-${m.id}">${esc(m.id === 'interview' ? 'Interview with live AI voice' : m.title)}</h3>
           <p class="muted small">${esc(m.blurb)}</p>
           <div class="actions">
             <label class="field small">Scenario
               <select data-scn="${m.id}">${m.scenarios.map((s) => `<option value="${s.id}">${esc(s.title)}</option>`).join('')}</select>
             </label>
-            <button class="btn primary" data-start-mode="${m.id}">Practise ${esc(m.title.toLowerCase())}</button>
+            <button class="btn" data-start-mode="${m.id}">Practise</button>
           </div>
         </article>`).join('')}
     </div>
+    ${rec.kind === 'followup' ? `<section class="card tint row between" style="margin-top:16px"><div style="flex:1;min-width:240px"><strong>${esc(rec.scenario.title)}</strong><p class="small" style="margin:4px 0 0">${esc(rec.reason)} ${esc(rec.scenario.brief)}</p></div><button class="btn" data-start-rec>Start, ${rec.minutes} min</button></section>` : ''}
 
-    <h2 style="margin:32px 0 12px">Your progress</h2>
-    ${ctx.sessions.length ? `
-      <div class="grid four">
-        <div class="card flat stat"><span class="muted small">Sessions</span><b>${ctx.sessions.length}</b></div>
-        <div class="card flat stat"><span class="muted small">Minutes practised</span><b>${totalMin}</b></div>
-        <div class="card flat stat"><span class="muted small">Day streak</span><b>${streakDays(ctx.sessions)}</b></div>
-        <div class="card flat stat"><span class="muted small">Latest overall</span><b>${averageScore(last.feedback) ?? '–'}<span class="muted small"> / 5</span></b></div>
-      </div>
-      ${last?.feedback ? `<div class="card flat" style="margin-top:12px">
-        <div class="row between"><h3 style="margin:0">Last session: ${esc(last.scenarioTitle)}</h3><a href="#/review/${last.id}">Open review →</a></div>
-        <p class="muted small" style="margin:6px 0 0">Focus next: ${esc(last.feedback.improvements[0]?.title || '–')}</p>
-        <div class="row small" style="margin-top:8px">${SKILLS.map((s) => `<span class="pill">${s.label} ${last.feedback.scores[s.id].score}</span>`).join('')}</div>
-      </div>` : ''}`
-    : '<div class="card flat"><p class="muted" style="margin:0">Your scores and trends will appear here after your first session.</p></div>'}
-    <p class="small muted" style="margin-top:24px">Voice engine: ${ctx.status.realtime
-      ? '<span class="pill ok">OpenAI Realtime</span>'
-      : '<span class="pill warn">Browser speech</span> Add an OpenAI key on the server for natural AI voices and AI feedback.'}</p>
-  `;
+    <p class="small muted" style="margin-top:28px">${!ctx.status.ai ? 'Looking for an AI on this computer…' : `${provider
+      ? `AI: ${esc(provider.label)}, ${esc(provider.model)}. ${provider.local ? 'It runs on this computer, so your answers aren\'t sent to an online AI.' : esc(provider.note)}`
+      : 'The built-in coach is in use.'} <a href="#/settings">${provider ? 'Change' : 'Turn on a free AI'}</a>`}</p>`;
 
-  main.querySelector('[data-start-rec]').addEventListener('click', () =>
+  main.querySelector('[data-quick]').addEventListener('submit', (e) => {
+    e.preventDefault();
+    startMock(ctx, { ...setup, role: e.target.elements.role.value.trim() });
+  });
+  main.querySelector('[data-start-rec]')?.addEventListener('click', () =>
     ctx.startPractice({ modeId: rec.modeId, scenario: rec.scenario, minutes: rec.minutes, sourceId: rec.sourceId }));
   main.querySelectorAll('[data-start-mode]').forEach((b) => b.addEventListener('click', () => {
     const modeId = b.dataset.startMode;

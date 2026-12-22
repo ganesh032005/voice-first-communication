@@ -12,7 +12,7 @@ export function words(text) {
   return (String(text || '').toLowerCase().match(/[a-z0-9']+/g) || []);
 }
 
-function countPhrase(lowerText, phrase) {
+export function countPhrase(lowerText, phrase) {
   if (phrase === 'like') {
     // Count "like" only where it is clearly a filler: set off by commas or followed by a pause marker.
     return (lowerText.match(/(^|,\s*|\.\.\.\s*)like(\s*,|\s*\.\.\.)/g) || []).length;

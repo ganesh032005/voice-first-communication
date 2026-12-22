@@ -1,4 +1,6 @@
 import { MODES, SKILLS } from '../scenarios.js';
+import { DIMENSIONS, band, buildReport } from '../interview/analysis.js';
+import { interviewsOf } from '../interview/session.js';
 import { esc, fmtDate, fmtDateTime, fmtClock } from '../util.js';
 import { averageScore } from '../feedback.js';
 import { lineChart } from '../chart.js';
@@ -15,71 +17,85 @@ export function streakDays(sessions) {
 }
 
 export function renderProgress(main, ctx) {
-  const sessions = ctx.sessions.filter((s) => s.feedback);
-  let metric = 'overall';
+  const interviews = interviewsOf(ctx.sessions);
+  const talks = ctx.sessions.filter((s) => s.feedback);
+  const all = ctx.sessions.filter((s) => s.feedback || s.report);
 
-  if (!sessions.length) {
-    main.innerHTML = `<h1 tabindex="-1">Progress</h1><div class="card"><p>No sessions yet. Practise once and your scores, trends and history will appear here.</p><a class="btn primary" href="#/home">Start practising</a></div>`;
+  if (!all.length) {
+    main.innerHTML = '<h1 tabindex="-1">Progress</h1><div class="card"><p>No sessions yet. Do one interview, and your scores, trends and history will appear here.</p><a class="btn primary" href="#/interview">Set up an interview</a></div>';
     main.querySelector('h1').focus();
     return;
   }
 
-  const totalMin = Math.round(sessions.reduce((n, s) => n + (s.durationSeconds || 0), 0) / 60);
-  const recent = sessions.slice(-3), early = sessions.slice(0, 3);
-  const avgOf = (arr, fn) => { const v = arr.map(fn).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  const fillersNow = avgOf(recent, (s) => s.metrics.fillersPer100Words);
-  const fillersThen = avgOf(early, (s) => s.metrics.fillersPer100Words);
-  const skillAvg = (id, arr) => avgOf(arr, (s) => s.feedback.scores[id]?.score);
-  const ranked = SKILLS.map((k) => ({ ...k, now: skillAvg(k.id, recent), change: sessions.length > 1 ? skillAvg(k.id, recent) - skillAvg(k.id, early) : 0 }));
-  const most = [...ranked].sort((a, b) => b.change - a.change)[0];
-  const focus = [...ranked].sort((a, b) => a.now - b.now)[0];
+  const totalMin = Math.round(all.reduce((n, s) => n + (s.durationSeconds || 0), 0) / 60);
+  const recent = interviews.slice(-5);
+  const summary = recent.length ? buildReport(recent.flatMap((s) => s.items)) : null;
+  const latest = interviews[interviews.length - 1];
+  const point = (s, i, value) => ({ value, label: `${fmtDateTime(s.startedAt)} – ${s.scenarioTitle}`, short: `#${i + 1}` });
 
-  const points = () => sessions.map((s, i) => ({
-    value: metric === 'overall' ? averageScore(s.feedback) : metric === 'fillers100' ? s.metrics.fillersPer100Words ?? 0 : s.feedback.scores[metric].score,
-    label: `${fmtDateTime(s.startedAt)} – ${s.scenarioTitle}`,
-    short: `#${i + 1}`,
-  }));
-  const chartFor = () => metric === 'fillers100'
-    ? lineChart({ points: points(), min: 0, max: Math.max(5, Math.ceil(Math.max(...points().map((p) => p.value)))), label: 'Fillers per 100 words (lower is smoother)', color: 'var(--accent)' })
-    : lineChart({ points: points(), label: metric === 'overall' ? 'Overall score' : SKILLS.find((k) => k.id === metric).label });
+  // Each option: how to read a value from a session, and the scale of the chart.
+  const metrics = {};
+  if (interviews.length) {
+    metrics['i:overall'] = { label: 'Interview score', from: interviews, get: (s) => s.report.overall, min: 0, max: 100 };
+    for (const d of DIMENSIONS) metrics[`i:${d.id}`] = { label: d.label, from: interviews, get: (s) => s.report.scores[d.id], min: 0, max: 100 };
+  }
+  if (talks.length) {
+    metrics['c:overall'] = { label: 'Overall score', from: talks, get: (s) => averageScore(s.feedback), min: 1, max: 5 };
+    for (const k of SKILLS) metrics[`c:${k.id}`] = { label: k.label, from: talks, get: (s) => s.feedback.scores[k.id]?.score, min: 1, max: 5 };
+    metrics['c:fillers100'] = { label: 'Fillers per 100 words (lower is smoother)', from: talks, get: (s) => s.metrics.fillersPer100Words ?? 0, min: 0, color: 'var(--accent)' };
+  }
+  let current = Object.keys(metrics)[0];
+  const chart = () => {
+    const m = metrics[current];
+    const points = m.from.map((s, i) => point(s, i, m.get(s))).filter((p) => p.value != null);
+    if (!points.length) return '<p class="muted">Not measured yet. Answer by voice to see this.</p>';
+    return lineChart({ points, min: m.min, max: m.max ?? Math.max(5, Math.ceil(Math.max(...points.map((p) => p.value)))), label: m.label, ...(m.color ? { color: m.color } : {}) });
+  };
+  const options = (prefix) => Object.entries(metrics).filter(([k]) => k.startsWith(prefix)).map(([k, m]) => `<option value="${k}">${esc(m.label)}</option>`).join('');
 
   main.innerHTML = `
     <h1 tabindex="-1">Progress</h1>
-    <div class="grid four">
-      <div class="card flat stat"><span class="muted small">Sessions</span><b>${sessions.length}</b></div>
-      <div class="card flat stat"><span class="muted small">Minutes practised</span><b>${totalMin}</b></div>
-      <div class="card flat stat"><span class="muted small">Day streak</span><b>${streakDays(sessions)}</b></div>
-      <div class="card flat stat"><span class="muted small">Fillers per 100 words (recent)</span><b>${fillersNow == null ? '–' : fillersNow.toFixed(1)}</b>
-        ${fillersThen != null && sessions.length > 3 ? `<span class="small muted">was ${fillersThen.toFixed(1)} at the start</span>` : ''}</div>
-    </div>
+    <dl class="mini wide">
+      ${latest ? `<div><dt>Latest interview</dt><dd>${latest.report.overall}</dd></div>` : ''}
+      <div><dt>Sessions</dt><dd>${all.length}</dd></div>
+      <div><dt>Minutes practised</dt><dd>${totalMin}</dd></div>
+      <div><dt>Day streak</dt><dd>${streakDays(all)}</dd></div>
+    </dl>
 
     <section class="card" style="margin-top:20px" aria-labelledby="h-trend">
       <div class="row between">
         <h2 id="h-trend" style="margin:0">Trend</h2>
         <label class="row small">Show
           <select data-metric style="width:auto">
-            <option value="overall">Overall score</option>
-            ${SKILLS.map((k) => `<option value="${k.id}">${k.label}</option>`).join('')}
-            <option value="fillers100">Fillers per 100 words</option>
+            ${interviews.length ? `<optgroup label="Interviews">${options('i:')}</optgroup>` : ''}
+            ${talks.length ? `<optgroup label="Other conversations">${options('c:')}</optgroup>` : ''}
           </select></label>
       </div>
-      <div data-chart style="margin-top:12px">${chartFor()}</div>
-      ${sessions.length > 1 ? `<p class="small" style="margin:12px 0 0">
-        ${most.change > 0.2 ? `Most improved: <b>${most.label}</b> (+${most.change.toFixed(1)}). ` : ''}
-        Current focus area: <b>${focus.label}</b>.</p>` : '<p class="small muted" style="margin:12px 0 0">Do a couple more sessions to see a trend.</p>'}
+      <div data-chart style="margin-top:12px">${chart()}</div>
+      ${all.length < 2 ? '<p class="small muted" style="margin:12px 0 0">Do a couple more sessions to see a trend.</p>' : ''}
     </section>
+
+    ${summary ? `<section class="grid two" style="margin-top:20px">
+      <div class="card"><h2>Your last ${recent.length === 1 ? 'interview' : `${recent.length} interviews`}</h2>
+        <dl class="dims">${DIMENSIONS.map((d) => { const v = summary.scores[d.id]; return `<div><dt title="${esc(d.about)}">${d.label}</dt><dd><span class="bar"><i class="${v == null ? '' : band(v).tone}" style="width:${v ?? 0}%"></i></span><b>${v ?? '–'}</b></dd></div>`; }).join('')}</dl></div>
+      <div class="card"><h2>What keeps coming up</h2>
+        ${summary.priorities.length ? `<ol class="priorities">${summary.priorities.map((p) => `<li><strong>${esc(p.title)}</strong><span>${esc(p.how)}</span></li>`).join('')}</ol>` : '<p>Nothing right now. Try the challenging interviewer.</p>'}</div>
+    </section>` : ''}
 
     <section style="margin-top:28px" aria-labelledby="h-hist">
       <h2 id="h-hist">History</h2>
       <ul class="history">
-        ${[...sessions].reverse().map((s) => `<li><a href="#/review/${s.id}">
-          <span><strong>${esc(s.scenarioTitle)}</strong><br><span class="small muted">${MODES[s.modeId]?.icon || ''} ${esc(MODES[s.modeId]?.title || '')} · ${fmtDate(s.startedAt)} · ${fmtClock(s.durationSeconds)}</span></span>
-          <span class="pill">${averageScore(s.feedback)}/5</span></a></li>`).join('')}
+        ${[...all].reverse().map((s) => {
+          const kind = s.kind === 'interview' ? (s.drill ? 'Single question' : 'Mock interview') : MODES[s.modeId]?.title || '';
+          return `<li><a href="#/${s.kind === 'interview' ? 'report' : 'review'}/${s.id}">
+          <span><strong>${esc(s.scenarioTitle)}</strong><br><span class="small muted">${esc(kind)} · ${fmtDate(s.startedAt)} · ${fmtClock(s.durationSeconds)}</span></span>
+          ${s.kind === 'interview' ? `<span class="score ${band(s.report.overall).tone}">${s.report.overall}</span>` : `<span class="pill">${averageScore(s.feedback)}/5</span>`}</a></li>`;
+        }).join('')}
       </ul>
     </section>`;
   main.querySelector('h1').focus();
   main.querySelector('[data-metric]').addEventListener('change', (e) => {
-    metric = e.target.value;
-    main.querySelector('[data-chart]').innerHTML = chartFor();
+    current = e.target.value;
+    main.querySelector('[data-chart]').innerHTML = chart();
   });
 }

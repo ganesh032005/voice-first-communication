@@ -1,73 +1,99 @@
-# Clearspeak: voice-first communication coach (MVP)
+# Clearspeak: practise your interview out loud
 
-Practise speaking out loud with an AI coach, then get clear, kind feedback and track your progress.
+Clearspeak runs a mock interview by voice. An interviewer asks questions for your role, listens, follows up when something is missing, and then shows you what to improve and how. It is free to use and needs no account.
 
-## Run it
+## Start it
 
-Requirements: **Node.js 18 or newer** and **Chrome or Edge** (any modern browser works with an OpenAI key). There are no dependencies to install.
+You need **Node.js 18 or newer** and **Chrome or Edge**. There is nothing to install.
 
-```powershell
-node server.js
-```
+- **Windows:** double-click `start.cmd`. Your browser opens by itself.
+- **Any system:** run `node server.js`, then open http://localhost:3000.
 
-Then open **http://localhost:3000** and allow microphone access when asked.
+Allow the microphone when the browser asks. The first-run setup offers two things that are worth doing once:
 
-### Full AI voice (recommended)
+1. **Set it up** (in Chrome): your own computer turns your speech into words. It is one free download of about 250 MB. After that, speech recognition is private and works offline. In testing it also missed far fewer words than the online service.
+2. **Test microphone:** say a few words. It shows the words it heard, so you know it works before you begin.
 
-1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY=sk-...`. You can also set it in the shell first: `$env:OPENAI_API_KEY="sk-..."`.
-2. Restart with `node server.js`. The console should say `Voice engine: OpenAI Realtime`.
+You can change this later in **Settings**, under "Speech recognition".
 
-Without a key the app runs in **browser-speech mode**. It uses the browser's own speech recognition and voices, a scripted scenario coach, and feedback calculated on your device. This is fine for trying the app, but the conversation is less natural.
+## What it does
 
-Run the tests (`npm test`, or `node --test test/`). They cover the metrics, the feedback rules and the recommendations, and they check the OpenAI relays against a mock server.
-
-## What's in the MVP
-
-| Screen | What it does |
+| Screen | What you can do |
 |---|---|
-| **Onboarding** | Asks what you want to improve (tap, or say it), how much time you have, the coach's voice, pace, accent and difficulty, and your privacy choices. Ends with a mic check. |
-| **Home** | Recommends one exercise based on your goals, time and last session's follow-up, behind a big "Start talking" button. Also has the three coaching modes, each with scenarios, and a progress snapshot. |
-| **Practice** | The voice screen. An animated orb shows whether you or the coach is talking. Live captions, natural turn-taking, and you can interrupt the coach at any time (speak, or tap the orb). Mute, pause, captions on/off, type instead, countdown timer, and a gentle wrap-up near the end. Keys: `M` `P` `C` `T`. |
-| **Review** | Two strengths and one or two improvements. Then 1–5 scores for clarity, pacing, fillers, confidence, structure, listening and tone. **Observations** (measured facts) are kept separate from **Suggestions** (advice). "You said → could say" rewrites, a follow-up exercise with *Practise now*, and the transcript with fillers highlighted plus optional audio playback. |
-| **Progress** | Sessions, minutes and streak, plus trend charts for overall and per-skill scores and fillers per 100 words, and the session history. |
-| **Settings and privacy** | Voice options, storage switches, JSON export, and delete recordings, transcripts, or everything. |
+| **Set up** | Choose the role, experience, type (full, behavioural, role knowledge or HR), length (3, 5 or 8 questions) and how demanding the interviewer is. Paste a job description or your résumé to get questions written for that job. |
+| **Interview** | Answer out loud. You can pause to think, say "repeat the question", "give me a moment" or "skip", and end with questions for the interviewer. Press **Done** to move on sooner, or type instead. Keys: `Space` done, `R` repeat, `S` skip, `M` mute, `P` pause, `T` type. |
+| **Report** | An overall score, the one to three things to work on next, and a review of every answer: what was missing, filler words, pace and length. With AI on, each answer also gets coaching notes and a stronger version. Try any question again and compare, or save the report as a PDF. |
+| **Question bank** | 77 questions with what interviewers look for. Practise one at a time and see your best score. |
+| **Progress** | Your scores over time. |
+| **Conversation practice** | Short exercises for small talk, explaining, storytelling and difficult conversations. |
 
-Coaching modes: **Everyday conversation** (small talk, explaining, storytelling, opinions), **Job interview** (general, STAR behavioural, 60-second pitch) and **Difficult conversation** (feedback to a colleague, asking for a raise, saying no, an upset customer). Difficulty can be Gentle, Realistic or Challenging.
+### How scoring works
 
-## How the voice works
+Scores are calculated on your computer from what you said, using fixed rules, so the same answer always gets the same score. They cover content (did you include the parts this kind of question needs), evidence (examples, numbers, your own contribution), structure, delivery (pace and filler words) and confidence. A capable AI model can adjust the content score. A very small local model can't.
 
-- **With a key:** speech-to-speech over **WebRTC** with the OpenAI Realtime API (`gpt-realtime-2.1`). The browser sends its connection offer to `/api/session`, and the server relays it to `POST /v1/realtime/calls`, so **your API key never reaches the browser**. Turn-taking uses `semantic_vad` with interruptions enabled, and its eagerness follows the difficulty setting. Live captions come from `gpt-live-transcribe` for your speech and from the model's own transcript for the coach.
-- **Without a key:** `SpeechRecognition` and `speechSynthesis`, with a pause detector, barge-in (it filters out the coach's own voice picked up by the mic) and word-by-word captions.
-- **Feedback:** objective metrics are computed on your device (pace, fillers, hedges, signposting, answer length, pause before answering, questions asked, references to what the coach said, interruptions). With a key, `/api/feedback` asks the model for structured feedback (a strict JSON schema). The prompt tells it never to penalise accent, dialect or speaking style. Without a key, rule-based feedback is used.
+Scores measure how you communicate. They can't tell whether a technical answer is correct. Accent is never scored.
+
+## Turn on a free AI
+
+The app works without AI, using the question bank and ready-made follow-ups. AI adds questions for your exact role, follow-ups about what you just said, and written notes. Choose one in **Settings**.
+
+| Option | Cost | Where your answers go | Setup |
+|---|---|---|---|
+| **Ollama** | Free, no limits | Stay on your computer | Install [Ollama](https://ollama.com), then run `ollama pull gemma3:1b`. The app finds it by itself. |
+| **Google Gemini** | [Free tier](https://ai.google.dev/gemini-api/docs/pricing) | Sent to Google, which may use free-tier content to improve its products | Get a key at [AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` |
+| **Groq** | [Free tier with daily limits](https://console.groq.com/docs/rate-limits) | Sent to Groq | Get a key from the [Groq console](https://console.groq.com/keys) and set `GROQ_API_KEY` |
+| **OpenAI** | Paid | Sent to OpenAI | Set `OPENAI_API_KEY` |
+
+To set a key, copy `.env.example` to `.env`, fill in the line, and restart. Keys stay on the server and never reach the browser.
+
+Online services are used only if you choose them in Settings or set `AI_PROVIDER`. If your choice is unavailable, the app uses its built-in coach and doesn't switch to another service.
+
+**Which Ollama model?** The app picks the largest installed model that takes up at most 45% of your memory. On an 8 GB laptop that means a small one such as `gemma3:1b`, which is quick but writes simple notes and sometimes gets details wrong. With 16 GB you can use a larger one, such as `gemma3:4b`. Larger models usually write better notes, and so do the online ones.
 
 ## Privacy
 
-- Saved data (profile, sessions, transcripts, recordings) lives only in **this browser's IndexedDB**. There are no accounts and no cloud database, and the server keeps no logs of what you say.
-- Audio recording is **off by default**. Saving transcripts can be turned off, in which case only scores and feedback are kept.
-- With a key, audio is streamed to OpenAI during a session, and the transcript plus metrics are sent once for feedback. OpenAI's API data policies apply.
-- Delete one session from its review, or delete recordings, transcripts or everything from Settings. Export everything as JSON.
+- Your profile, answers, scores and recordings are stored only in this browser. There is no account and no database, and the server doesn't log what you say.
+- **Speech recognition** is done by your browser. With "Online", Chrome and Edge send your audio to Google or Microsoft to turn it into text. With "This computer", your voice never leaves the computer, and the app never switches to the online service by itself.
+- Audio recording is off unless you turn it on. You can also turn off saving your words, which keeps only scores and advice.
+- Delete one interview from its report, or everything in Settings.
 
-## Known limits and what was tested
+## If something doesn't work
 
-- **Tested:** onboarding, the home screen, a full practice session in browser-speech mode (captions, turn-taking, interruption, typed replies), the review, progress, single and full deletion, and all unit and relay tests.
-- **Not tested end to end:** the live OpenAI Realtime conversation. No API key was available, and the test browser has no microphone. The request format is checked against a mock server and follows the current docs. If OpenAI rejects a model or field, the error appears in the app and the app falls back to browser speech. Model names can be changed in `.env`.
-- Browser-speech recognition in Chrome and Edge uses the browser vendor's online service and needs an internet connection.
-- Filler counts depend on the transcription. Speech-to-text often drops "um" and "uh", so the app says counts may be underestimated.
-- Accent choice changes the coach's actual voice in browser mode (system voices). In AI mode it is a request to the model, followed where the voice supports it.
-- The microphone needs `localhost` or HTTPS. Opening the app via a LAN IP over plain HTTP won't work.
-- Testing hook: during a session, `clearspeak.say("text")` in the dev console simulates a spoken reply.
+| Problem | What to do |
+|---|---|
+| "No words are coming back" | In Settings, set **Speech recognition** to **This computer**. If you don't see that choice, update Chrome. You can type your answers meanwhile. |
+| It gets your words wrong | Use **This computer** as above, and set **Your English** to the closest match, for example Indian English. A headset microphone helps a lot. |
+| It moves on before you finish | In Settings, under "When you pause during an answer", choose **Wait longer**. |
+| The interviewer's voice sounds robotic | Pick another voice in Settings. Voices with "Natural" or "Google" in the name sound best. |
+| Follow-ups are slow | The local model is short of memory. Close other programs, use a smaller model, or choose Gemini or Groq. |
+| "Port 3000 is used by another program" | Set `PORT=3001` in `.env`. |
 
-## Files
+## Putting it online
+
+The app is made to run on your own computer, and listens only there. To put it on a server:
+
+1. Set `HOST=0.0.0.0` and `ALLOWED_HOSTS=your.domain`.
+2. Put it behind a proxy with **HTTPS**, because browsers only allow the microphone on secure pages, and set `TRUST_PROXY=1`.
+3. **Add a login in the proxy.** The app has no accounts, so anyone who can open the page can use your AI key. Requests are limited to 60 a minute per visitor (`RATE_LIMIT_PER_MINUTE`).
+
+`/healthz` answers when the server is up.
+
+## For developers
+
+Plain Node.js and browser JavaScript, with no dependencies and no build step. Run the tests with `npm test`.
 
 ```
-server.js                 static server + OpenAI relays (/api/status, /api/session, /api/reply, /api/feedback)
-public/index.html, styles.css
-public/js/app.js          router and shared state
-public/js/voice-realtime.js / voice-browser.js   the two voice engines (same event interface)
-public/js/scenarios.js    modes, scenarios, coach instructions, recommendations, scripted coach
-public/js/metrics.js      objective measurements
-public/js/feedback.js     AI or rule-based coaching feedback
-public/js/store.js        IndexedDB storage
-public/js/views/*.js      onboarding, home, practice, review, progress, settings
-test/                     node:test unit and relay tests
+server.js                    pages and API routes
+lib/config.js                settings from the environment and .env
+lib/providers.js             Ollama, Gemini, Groq and OpenAI
+lib/interview.js             prompts, and checks on everything the AI returns
+lib/conversation.js          requests and replies for conversation practice
+lib/http.js                  security headers, origin check, rate limit
+public/js/interview/         question bank, interview flow, scoring, AI calls
+public/js/voice-browser.js   speech recognition and speech, with turn-taking
+public/js/voice-realtime.js  OpenAI live voice, for conversation practice
+public/js/views/             one file per screen
+test/                        interview logic, voice engine, server and AI checks
 ```
+
+The interview is run by rules, and AI only writes the wording. Every AI step has a time limit and a built-in replacement, so a slow or missing model never stops an interview.

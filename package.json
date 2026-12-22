@@ -1,12 +1,12 @@
 {
   "name": "clearspeak",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Voice-first communication coach (MVP)",
+  "description": "Voice-first interview practice: mock interviews out loud, follow-up questions and feedback",
   "type": "commonjs",
   "engines": { "node": ">=18" },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/"
+    "test": "node --test"
   }
 }

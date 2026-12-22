@@ -1,7 +1,7 @@
-// Shared voice controls: voice, pace, accent and difficulty. Used in onboarding and settings.
-import { AI_VOICES, ACCENTS, DIFFICULTIES } from '../scenarios.js';
+// Shared voice controls: voice, pace, accents and difficulty. Used in onboarding and settings.
+import { AI_VOICES, ACCENTS, DIFFICULTIES, speechLangOf } from '../scenarios.js';
 import { esc } from '../util.js';
-import { loadVoices, pickVoice } from '../voice-browser.js';
+import { loadVoices, pickVoice, localSpeech, downloadLocalSpeech } from '../voice-browser.js';
 
 export function voiceSettingsHTML(p, status) {
   const realtime = status.realtime;
@@ -13,8 +13,22 @@ export function voiceSettingsHTML(p, status) {
         ? `<select data-k="voice">${AI_VOICES.map((v) => `<option value="${v.id}" ${p.voice === v.id ? 'selected' : ''}>${esc(v.label)} (${esc(v.note)})</option>`).join('')}</select>`
         : `<select data-k="browserVoice"><option value="">Best match for accent</option></select>`}
     </label>
-    <label class="field">Accent
-      <span class="hint">${realtime ? 'Accent requests are followed where the AI voice supports them.' : 'Also sets the language used for recognising your speech.'}</span>
+    <label class="field">Your English
+      <span class="hint">Pick the closest one. It helps your browser recognise what you say.</span>
+      <select data-k="speechLang">${ACCENTS.map((a) => `<option value="${a.id}" ${speechLangOf(p) === a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select>
+    </label>
+    <div data-recog hidden>
+      <div class="field" style="display:grid;gap:6px">
+        <span style="font-weight:560" id="recog-label">Speech recognition</span>
+        <div class="segmented" role="group" aria-labelledby="recog-label">
+          <button type="button" data-local="" aria-pressed="${!p.localSpeech}">Online</button>
+          <button type="button" data-local="yes" aria-pressed="${!!p.localSpeech}">This computer (recommended)</button>
+        </div>
+        <span class="hint muted small" data-recog-hint aria-live="polite"></span>
+      </div>
+    </div>
+    <label class="field">Coach's accent
+      <span class="hint">${realtime ? 'Followed where the AI voice supports it.' : 'Depends on the voices your browser has.'}</span>
       <select data-k="accent">${ACCENTS.map((a) => `<option value="${a.id}" ${p.accent === a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select>
     </label>
     <label class="field">Speaking pace <span class="hint" data-speed-label>${speedLabel(p.speed)}</span>
@@ -34,6 +48,7 @@ export function voiceSettingsHTML(p, status) {
   </div>`;
 }
 
+const englishName = (lang) => ACCENTS.find((a) => a.id === lang)?.label || lang;
 const speedLabel = (s) => (s < 0.9 ? 'Slower' : s > 1.12 ? 'Faster' : 'Natural') + ` (${Number(s).toFixed(2)}×)`;
 const diffHint = (d) => ({ easy: 'Patient, encouraging and never interrupts.', medium: 'Natural follow-ups, like a real conversation.', hard: 'Probes for specifics and pushes back.' })[d];
 
@@ -44,6 +59,7 @@ export async function bindVoiceSettings(root, p, onChange = () => {}) {
       p[k] = k === 'speed' ? Number(el.value) : el.value;
       if (k === 'speed') { const l = speedLabel(p.speed); root.querySelector('[data-speed-label]').textContent = l; el.setAttribute('aria-valuetext', l); }
       if (k === 'accent') fillBrowserVoices();
+      if (k === 'speechLang') showRecognition();
       onChange(p);
     });
   });
@@ -54,7 +70,7 @@ export async function bindVoiceSettings(root, p, onChange = () => {}) {
     onChange(p);
   }));
   // Arrow-key support for the radio group.
-  root.querySelector('.segmented')?.addEventListener('keydown', (e) => {
+  root.querySelector('.segmented[role="radiogroup"]')?.addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     const btns = [...root.querySelectorAll('[data-diff]')];
     const i = btns.findIndex((b) => b.dataset.diff === p.difficulty);
@@ -64,12 +80,40 @@ export async function bindVoiceSettings(root, p, onChange = () => {}) {
   root.querySelector('[data-preview]').addEventListener('click', async () => {
     if (!('speechSynthesis' in window)) return;
     const voices = await loadVoices();
-    const u = new SpeechSynthesisUtterance('Hi, I\'m your Clearspeak coach. Let\'s practise together.');
+    const u = new SpeechSynthesisUtterance('Hi, I\'m Alex. Tell me a little about yourself.');
     u.voice = pickVoice(voices, p.accent, p.browserVoice);
     u.rate = p.speed;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
   });
+
+  // Where speech is turned into words. Shown only in browsers that can also do it on the computer itself.
+  const recog = root.querySelector('[data-recog]'), hint = root.querySelector('[data-recog-hint]');
+  let downloading = false;
+  async function showRecognition() {
+    const lang = speechLangOf(p), state = await localSpeech(lang);
+    if (downloading) return;
+    recog.hidden = state === 'unavailable' && !p.localSpeech;
+    recog.querySelectorAll('[data-local]').forEach((b) => b.setAttribute('aria-pressed', String(!!b.dataset.local === !!p.localSpeech)));
+    hint.textContent = !p.localSpeech ? 'Your browser\'s online service. Chrome and Edge send your voice to it to turn it into words.'
+      : state === 'available' ? 'Your voice stays on this computer, and it works without internet.'
+        : state === 'unavailable' ? `This browser can't do this for ${englishName(lang)}. Choose Online.` : `Not downloaded for ${englishName(lang)} yet. Press the button to get it.`;
+  }
+  recog.querySelectorAll('[data-local]').forEach((b) => b.addEventListener('click', async () => {
+    if (downloading) return;
+    const lang = speechLangOf(p);
+    if (b.dataset.local && await localSpeech(lang) !== 'available') {
+      downloading = true;
+      hint.textContent = `Downloading for ${englishName(lang)}. It's free, takes a few minutes and uses about 250 MB of disk space…`;
+      const ready = await downloadLocalSpeech(lang);
+      downloading = false;
+      if (!ready) { hint.textContent = 'The download didn\'t work. Check your internet connection and try again.'; return; }
+    }
+    p.localSpeech = !!b.dataset.local;
+    onChange(p);
+    showRecognition();
+  }));
+  showRecognition();
 
   async function fillBrowserVoices() {
     const sel = root.querySelector('[data-k="browserVoice"]');
