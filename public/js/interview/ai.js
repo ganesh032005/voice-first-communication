@@ -69,12 +69,12 @@ export async function streamQuestions({ provider, setup, count, signal, onQuesti
   } catch { /* cancelled or offline: the question bank is already in place */ }
 }
 
-// Writes coaching notes one answer at a time. It works in the background while the candidate is speaking,
-// and steps aside (hold) when the interviewer needs the AI for a follow-up.
+// Writes coaching notes one answer at a time, in the background. It steps aside (hold) when the interviewer needs the AI,
+// and starts on hold if the notes have to wait until after the interview.
 export class ReviewQueue extends Emitter {
-  constructor({ provider, setup }) {
+  constructor({ provider, setup, held = false }) {
     super();
-    Object.assign(this, { provider, setup, jobs: [], results: new Map(), failed: new Set(), running: null, held: false });
+    Object.assign(this, { provider, setup, jobs: [], results: new Map(), failed: new Set(), running: null, held });
   }
   get pending() { return this.jobs.length + (this.running ? 1 : 0); }
   isPending(id) { return this.running?.id === id || this.jobs.some((j) => j.id === id); }

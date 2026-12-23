@@ -50,6 +50,8 @@ Online services are used only if you choose them in Settings or set `AI_PROVIDER
 
 **Which Ollama model?** The app picks the largest installed model that takes up at most 45% of your memory. On an 8 GB laptop that means a small one such as `gemma3:1b`, which is quick but writes simple notes and sometimes gets details wrong. With 16 GB you can use a larger one, such as `gemma3:4b`. Larger models usually write better notes, and so do the online ones.
 
+An AI on your computer writes its notes after a spoken interview, not during it, because speech recognition needs the processor. On an 8 GB laptop, the notes for three questions took about 50 seconds. You can read the rest of the report meanwhile.
+
 ## Privacy
 
 - Your profile, answers, scores and recordings are stored only in this browser. There is no account and no database, and the server doesn't log what you say.
@@ -62,7 +64,7 @@ Online services are used only if you choose them in Settings or set `AI_PROVIDER
 | Problem | What to do |
 |---|---|
 | "No words are coming back" | In Settings, set **Speech recognition** to **This computer**. If you don't see that choice, update Chrome. You can type your answers meanwhile. |
-| It gets your words wrong | Use **This computer** as above, and set **Your English** to the closest match, for example Indian English. A headset microphone helps a lot. |
+| It gets your words wrong | Use **This computer** as above, close other programs, and set **Your English** to the closest match, for example Indian English. A headset microphone helps a lot. |
 | It moves on before you finish | In Settings, under "When you pause during an answer", choose **Wait longer**. |
 | The interviewer's voice sounds robotic | Pick another voice in Settings. Voices with "Natural" or "Google" in the name sound best. |
 | Follow-ups are slow | The local model is short of memory. Close other programs, use a smaller model, or choose Gemini or Groq. |

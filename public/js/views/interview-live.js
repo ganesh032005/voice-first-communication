@@ -37,7 +37,7 @@ export function renderInterviewLive(main, ctx) {
   const capEls = new Map();
   const queued = new Set();
   let questions = plan.questions;
-  let engine, flow, queue, recorder, timerId, rafId, startedAt, activeMs = 0, paused = false, ended = false, handedOver = false;
+  let engine, flow, queue, recorder, timerId, rafId, startedAt, activeMs = 0, notesWait = false, paused = false, ended = false, handedOver = false;
 
   if (drill) start(); else lobby();
 
@@ -129,11 +129,14 @@ export function renderInterviewLive(main, ctx) {
 
     warmUp(provider);
     const asker = createAsker({ provider, setup, style: profile.difficulty });
-    queue = provider ? new ReviewQueue({ provider, setup }) : null;
+    // An AI on this computer needs the whole processor, and then words of a spoken answer get lost. So its notes wait until
+    // the interview is over, unless the answers are typed.
+    notesWait = !!provider?.local && browserSpeechSupport().recognition;
+    queue = provider ? new ReviewQueue({ provider, setup, held: notesWait }) : null;
     flow = new InterviewFlow({
       setup, questions, drill: !!drill, difficulty: profile.difficulty, name: profile.name || '', hasAI: !!provider,
       // The interviewer goes first: background coaching notes step aside while it needs the AI.
-      ask: async (kind, payload) => { queue?.hold(); try { return await asker(kind, payload); } finally { queue?.resume(); } },
+      ask: async (kind, payload) => { queue?.hold(); try { return await asker(kind, payload); } finally { if (!notesWait) queue?.resume(); } },
     });
 
     let first = true;
@@ -149,7 +152,7 @@ export function renderInterviewLive(main, ctx) {
     engine.on('state', setState);
     engine.on('caption', renderCaption);
     engine.on('notice', showNotice);
-    engine.on('recognition-lost', () => setTypeMode(true));
+    engine.on('recognition-lost', () => { setTypeMode(true); startNotes(); });
     engine.on('silence', showSilence);
     engine.on('spoken', () => { if (flow.phase === 'done') end(); });
     engine.on('turn', (t) => { turns.push(t); if (t.role === 'user') flow.recordTurn(t); });
@@ -163,7 +166,7 @@ export function renderInterviewLive(main, ctx) {
     startedAt = Date.now();
     await engine.start({ speed: profile.speed, accent: profile.accent, lang: speechLangOf(profile), local: profile.localSpeech, browserVoice: profile.browserVoice, silenceMs: PATIENCE_MS[profile.patience] || PATIENCE_MS.normal });
     if (ended) return;
-    if (engine.noMic) setTypeMode(true);
+    if (engine.noMic) { setTypeMode(true); startNotes(); }
     if (profile.recordAudio) { recorder = new SessionRecorder(); if (!recorder.start(engine.getStreams().mic)) recorder = null; }
     let last = Date.now();
     timerId = setInterval(() => { const now = Date.now(); if (!paused) activeMs += now - last; last = now; tick(); }, 250);
@@ -194,7 +197,8 @@ export function renderInterviewLive(main, ctx) {
     tick();
   }
 
-  // Sends finished answers for coaching notes while the next one is being given.
+  function startNotes() { notesWait = false; queue?.resume(); }
+  // Queues finished answers for coaching notes.
   function reviewFinished() {
     if (!queue) return;
     const finished = flow.phase === 'question' ? flow.index : flow.items.length;
@@ -202,10 +206,15 @@ export function renderInterviewLive(main, ctx) {
   }
   function requestReview(item) {
     if (!queue || queued.has(item.id)) return;
-    const a = analyzeAnswer(item, allTurns(item));
-    if (a.words < 12) return;
+    const job = reviewJob(item);
+    if (!job) return;
     queued.add(item.id);
-    queue.add({ id: item.id, question: item.question, answer: allTurns(item).map((t) => t.text).join(' '), missing: a.missing.map((m) => m.label) });
+    queue.add(job);
+  }
+  function reviewJob(item) {
+    const a = analyzeAnswer(item, allTurns(item));
+    if (a.words < 12) return null;
+    return { id: item.id, question: item.question, answer: allTurns(item).map((t) => t.text).join(' '), missing: a.missing.map((m) => m.label) };
   }
 
   function setState(s) {
@@ -350,6 +359,7 @@ export function renderInterviewLive(main, ctx) {
     clearInterval(timerId);
     cancelAnimationFrame(rafId);
     engine.stop(); // also hands over an answer that was still being given
+    startNotes();
     const audio = recorder ? await recorder.stop() : null;
     document.body.classList.remove('focus-mode');
     delete window.clearspeak;
@@ -397,7 +407,11 @@ export function renderInterviewLive(main, ctx) {
     ctx.lastInterview = s;
     await saveSession(profile.saveTranscripts ? s : withoutWords(s));
     await ctx.reloadSessions();
-    handOver(sessionId, { [item.id]: attempt.id });
+    const job = reviewJob(item);
+    if (queue && ctx.reviews?.sessionId === sessionId && ctx.reviews.queue.pending) {
+      queue.stop(); // notes on the other answers are still being written: join that queue instead of replacing it
+      if (job) ctx.reviews.queue.add({ ...job, id: attempt.id });
+    } else handOver(sessionId, { [item.id]: attempt.id });
     location.hash = `#/report/${sessionId}/${itemId}`;
   }
 

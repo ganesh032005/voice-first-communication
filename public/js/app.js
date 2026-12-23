@@ -64,6 +64,8 @@ async function route() {
   main.innerHTML = '';
   window.scrollTo(0, 0);
   current = name;
+  // Notes on an earlier interview pause while the user is speaking again, and carry on afterwards.
+  if (name === 'live' || name === 'practice') ctx.reviews?.queue.hold(); else ctx.reviews?.queue.resume();
   if (statusReady && NEEDS_STATUS.has(name)) {
     main.innerHTML = '<p class="muted" role="status">Getting ready…</p>';
     await statusReady;

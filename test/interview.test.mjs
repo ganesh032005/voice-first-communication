@@ -244,3 +244,30 @@ test('long speech is split without losing a character', () => {
   assert.equal(pieces.map((p) => p.text).join(''), text);
   for (const p of pieces) { assert.ok(p.text.length <= 221); assert.equal(text.slice(p.at, p.at + p.text.length), p.text); }
 });
+
+test('coaching notes wait while they are on hold, and none are lost', async () => {
+  const { ReviewQueue } = await import('../public/js/interview/ai.js');
+  const sent = [], realFetch = globalThis.fetch;
+  let stuck = false;
+  globalThis.fetch = (url, { body, signal }) => {
+    const { answer } = JSON.parse(body);
+    sent.push(answer);
+    if (stuck) return new Promise((ok, no) => signal.addEventListener('abort', () => no(new Error('aborted'))));
+    return Promise.resolve(new Response(JSON.stringify({ improve: 'Say more.', stronger: '' })));
+  };
+  try {
+    const queue = new ReviewQueue({ provider: { id: 'ollama' }, setup: {}, held: true });
+    const done = [];
+    queue.on('done', ({ id }) => done.push(id));
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    queue.add({ id: 'q1', question: 'Q', answer: 'one' });
+    queue.add({ id: 'q2', question: 'Q', answer: 'two' });
+    await settle();
+    assert.deepEqual(sent, []);
+    stuck = true; queue.resume(); await settle();
+    queue.hold(); await settle(); // interrupted halfway through the first one
+    assert.deepEqual([sent, done, queue.pending], [['one'], [], 2]);
+    stuck = false; queue.resume(); await settle();
+    assert.deepEqual([sent, done, queue.pending], [['one', 'one', 'two'], ['q1', 'q2'], 0]);
+  } finally { globalThis.fetch = realFetch; }
+});
