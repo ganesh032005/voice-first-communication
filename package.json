@@ -1,8 +1,14 @@
 {
   "name": "clearspeak",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Voice-first interview practice: mock interviews out loud, follow-up questions and feedback",
+  "keywords": ["interview-practice", "voice", "speech-recognition", "communication-skills", "ai-coach", "ollama", "web-speech-api"],
+  "homepage": "https://github.com/ganesh032005/voice-first-communication#readme",
+  "bugs": { "url": "https://github.com/ganesh032005/voice-first-communication/issues" },
+  "repository": { "type": "git", "url": "git+https://github.com/ganesh032005/voice-first-communication.git" },
+  "license": "MIT",
+  "author": "ganesh032005",
   "type": "commonjs",
   "engines": { "node": ">=18" },
   "scripts": {

@@ -1,6 +1,32 @@
-# Clearspeak: practise your interview out loud
+<div align="center">
 
-Clearspeak runs a mock interview by voice. An interviewer asks questions for your role, listens, follows up when something is missing, and then shows you what to improve and how. It is free to use and needs no account.
+# Clearspeak
+
+**Practise your interview out loud.** A voice-first mock interviewer that listens, follows up, and shows you exactly what to improve.
+
+[![CI](https://github.com/ganesh032005/voice-first-communication/actions/workflows/ci.yml/badge.svg)](https://github.com/ganesh032005/voice-first-communication/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node.js 18+](https://img.shields.io/badge/node-%3E%3D18-339933?logo=node.js&logoColor=white)
+![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)
+
+<img src="docs/screenshots/interview.jpg" alt="A live interview: the interviewer repeats back a detail from the answer and asks the next question" width="820">
+
+</div>
+
+Clearspeak runs a mock interview by voice. An interviewer asks questions for your role, listens, follows up when something is missing, and then shows you what to improve and how. It is free to use, needs no account, and keeps your data in your own browser.
+
+## Highlights
+
+- 🎙️ **Voice first.** Answer out loud with live captions, natural pauses, and spoken commands like "repeat the question" or "skip".
+- 🧠 **Follow-ups like a real interviewer.** It repeats back what you said, digs into gaps, and asks about your uploaded résumé.
+- 📊 **Actionable report.** An overall score, the top things to work on, filler words, pace and a review of every answer.
+- 🔒 **Private by design.** No account and no database. Speech recognition can run fully on your computer.
+- 🆓 **Free AI options.** Ollama on your machine, or Gemini and Groq free tiers. A built-in coach works with no AI at all.
+- ♿ **Accessible.** Keyboard shortcuts, captions, typing as an alternative to speaking, and your accent is never scored.
+
+| Home | Report |
+|---|---|
+| <img src="docs/screenshots/home.jpg" alt="Home screen: enter a role and start an interview" width="400"> | <img src="docs/screenshots/report.jpg" alt="Interview report with scores, priorities and what worked" width="400"> |
 
 ## Start it
 
@@ -108,3 +134,11 @@ test/                        interview logic, voice engine, server and AI checks
 ```
 
 Rules decide how long the interview and each topic can be. Within that, a capable AI chooses the questions; a small one only words the follow-ups. Every AI step has a time limit and a built-in replacement, so a slow or missing model never stops an interview.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run the tests and the project's guidelines, and [SECURITY.md](SECURITY.md) for reporting security problems privately. What's still open is listed in [NOTES.md](NOTES.md), and past changes in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE). PDF.js, in `public/vendor/pdfjs/`, is © Mozilla and licensed under Apache 2.0.

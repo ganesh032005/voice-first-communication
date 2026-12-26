@@ -1,0 +1,8 @@
+# Store text with LF line endings; Windows batch files need CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+# Third-party code: hide it from language stats and diffs.
+public/vendor/** linguist-vendored -diff
