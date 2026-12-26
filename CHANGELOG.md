@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-12-26)
+
+- Coding round: explain your approach out loud, write JavaScript or Python in the browser, run the examples, submit against hidden tests, then state the time and space complexity.
+- 11 problems at three levels, a hint for 10 points, and a report with a screening-style result and scores for correctness, explanation and complexity.
+- Code runs in a separate worker with a 6-second limit. Python runs offline with the included Pyodide.
+- Optional AI code review of each problem.
+
 ## 1.1.0 (2026-12-26)
 
 - Upload a résumé (PDF, Word or text). It is read in the browser, and the interviewer asks about your projects and skills.

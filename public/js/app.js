@@ -10,6 +10,8 @@ import { renderPractice } from './views/practice.js';
 import { renderReview } from './views/review.js';
 import { renderProgress } from './views/progress.js';
 import { renderSettings } from './views/settings.js';
+import { renderCoding } from './views/coding.js';
+import { renderCodingReport } from './views/coding-report.js';
 
 const main = document.getElementById('main');
 let teardown = null;
@@ -17,7 +19,7 @@ let routeSeq = 0;
 let current = '';
 let statusReady = null;     // resolves once we know which AI is available, null afterwards
 // These pages decide what to do from the AI that is available. The others can be shown before we know.
-const NEEDS_STATUS = new Set(['interview', 'live', 'report', 'practice', 'settings']);
+const NEEDS_STATUS = new Set(['interview', 'live', 'report', 'practice', 'settings', 'code-report']);
 
 const decode = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
 const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
@@ -30,6 +32,7 @@ const ctx = {
   pendingInterview: null,  // { setup, questions, drill, retry }
   lastTranscript: null,
   lastInterview: null,     // the full last interview, kept in memory even if transcripts aren't stored
+  lastCoding: null,        // the same for the last coding round
   reviews: null,           // coaching notes still being written: { sessionId, queue, rename }
   async reloadStatus() {
     try {
@@ -46,9 +49,9 @@ const ctx = {
 
 const TITLES = {
   welcome: 'Welcome', home: 'Home', interview: 'Set up an interview', live: 'Interview', report: 'Interview report',
-  questions: 'Question bank', practice: 'Voice practice', review: 'Session review', progress: 'Progress', settings: 'Settings and privacy',
+  questions: 'Question bank', coding: 'Coding round', 'code-report': 'Coding report', practice: 'Voice practice', review: 'Session review', progress: 'Progress', settings: 'Settings and privacy',
 };
-const SECTION = { interview: 'home', live: 'home', practice: 'home', review: 'progress', report: 'progress' };
+const SECTION = { interview: 'home', live: 'home', practice: 'home', review: 'progress', report: 'progress', 'code-report': 'progress' };
 
 async function route() {
   const seq = ++routeSeq;
@@ -65,7 +68,7 @@ async function route() {
   window.scrollTo(0, 0);
   current = name;
   // Notes on an earlier interview pause while the user is speaking again, and carry on afterwards.
-  if (name === 'live' || name === 'practice') ctx.reviews?.queue.hold(); else ctx.reviews?.queue.resume();
+  if (name === 'live' || name === 'practice' || name === 'coding') ctx.reviews?.queue.hold(); else ctx.reviews?.queue.resume();
   if (statusReady && NEEDS_STATUS.has(name)) {
     main.innerHTML = '<p class="muted" role="status">Getting ready…</p>';
     await statusReady;
@@ -81,6 +84,8 @@ async function route() {
       case 'live': off = renderInterviewLive(main, ctx); break;
       case 'report': off = await renderInterviewReport(main, ctx, arg, arg2); break;
       case 'questions': renderQuestions(main, ctx); break;
+      case 'coding': off = renderCoding(main, ctx); break;
+      case 'code-report': off = await renderCodingReport(main, ctx, arg); break;
       case 'practice': off = renderPractice(main, ctx); break;
       case 'review': await renderReview(main, ctx, arg); break;
       case 'progress': renderProgress(main, ctx); break;

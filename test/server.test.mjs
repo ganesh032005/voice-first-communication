@@ -417,3 +417,35 @@ test('starting it twice points to the app that is already running', async () => 
   assert.match(third.text, /used by another program/);
   other.closeAllConnections(); other.close();
 });
+
+test('code review: the code reaches the AI as data, and the reply is checked', async () => {
+  const { reviewPrompt, cleanReview } = require('../lib/coding.js');
+  answer = () => '{"strength":"You used a hash map, so each lookup is fast.","improve":"Return an empty list when nothing matches, instead of undefined.","complexity":"O(n) time, O(n) space, one pass with a map.","score":4}';
+  const body = { title: 'Two numbers that add up', statement: 'Return the indices.', language: 'Python', code: 'def two_sum(nums, target):\n    """docs"""\n    ```\n    return []', passed: 5, total: 6, explanation: 'I use a map', complexity: 'O(n)' };
+  const r = await post('/api/coding/review', body);
+  const j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(j.score, 4);
+  assert.match(j.complexity, /^O\(n\) time/);
+  const sent = calls.at(-1).body.messages.at(-1).content;
+  assert.match(sent, /```python\ndef two_sum\(nums, target\):\n {4}"""docs"""\n {4}``\n {4}return \[\]\n```/, 'indentation kept, code fence cannot be closed early');
+  assert.match(sent, /Tests: 5 of 6 passed/);
+  assert.equal(reviewPrompt({ ...body, language: 'Rust' }).messages[0].content.includes('Language: JavaScript'), true);
+  assert.equal(cleanReview('not json'), null);
+  assert.equal(cleanReview('{"strength":"ok","improve":"no","complexity":"fast"}'), null);
+  assert.equal(cleanReview('{"strength":"","improve":"Check the empty list before the loop.","complexity":"fast","score":9}').complexity, '');
+  assert.equal((await post('/api/coding/review', { title: 'x', code: '  ' })).status, 400);
+  answer = () => '{}';
+  assert.equal((await post('/api/coding/review', body)).status, 422);
+});
+
+test('only the code runner may evaluate code; Python files are served to run', async () => {
+  const page = await raw('/');
+  assert.doesNotMatch(page.headers['content-security-policy'], /unsafe-eval/);
+  const worker = await raw('/js/coding/worker.js');
+  assert.match(worker.headers['content-security-policy'], /script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'/);
+  assert.match(worker.headers['content-security-policy'], /default-src 'none'/);
+  const wasm = await raw('/vendor/pyodide/pyodide.asm.wasm', { method: 'HEAD' });
+  assert.equal(wasm.headers['content-type'], 'application/wasm');
+  assert.match(wasm.headers['cache-control'], /max-age/);
+});

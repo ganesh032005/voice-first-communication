@@ -14,7 +14,7 @@ const highlight = (text) => esc(text).replace(fillerRe, '<mark class="filler">$1
 const tone = (score) => band(score).tone;
 const pill = (score) => `<span class="score ${tone(score)}">${score}</span>`;
 
-const ring = (score) => {
+export const ring = (score) => {
   const r = 52, c = 2 * Math.PI * r;
   return `<svg class="ring ${tone(score)}" viewBox="0 0 120 120" role="img" aria-label="Score ${score} out of 100">
     <circle cx="60" cy="60" r="${r}" class="track"/><circle cx="60" cy="60" r="${r}" class="value" stroke-dasharray="${((score / 100) * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/>

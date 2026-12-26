@@ -15,10 +15,11 @@ export function renderHome(main, ctx) {
   const provider = activeProvider(ctx.status, ctx.profile);
   const length = LENGTHS.find((l) => l.count === setup.count) || LENGTHS[1];
   const type = TYPES.find((t) => t.id === setup.type) || TYPES[0];
-  const rec = recommend(ctx.profile, ctx.sessions.filter((s) => s.kind !== 'interview'));
+  const rec = recommend(ctx.profile, ctx.sessions.filter((s) => s.kind !== 'interview' && s.kind !== 'coding'));
   // With an OpenAI key the live-voice interview scenarios are useful too; otherwise the mock interview replaces them.
   const modes = Object.values(MODES).filter((m) => m.id !== 'interview' || ctx.status.realtime);
   const top = last?.report.priorities[0];
+  const lastCode = ctx.sessions.filter((s) => s.kind === 'coding' && s.report).pop();
 
   main.innerHTML = `
     <section class="card home-hero" aria-labelledby="hero-title">
@@ -40,6 +41,12 @@ export function renderHome(main, ctx) {
       <div><strong>${esc(last.scenarioTitle)}</strong><span class="small muted">${fmtDate(last.startedAt)}${top ? `. Work on next: ${esc(top.title.toLowerCase())}` : ''}</span></div>
       <a class="btn" href="#/report/${last.id}">Open report</a>
     </section>` : ''}
+
+    <section class="card go-card code-card" style="margin-top:16px" aria-labelledby="h-code">
+      <div><h2 id="h-code">Coding round</h2><p class="muted" style="margin:0">Like the coding part of an AI screening: explain your approach out loud, write code that runs against hidden tests, then state its complexity. JavaScript or Python.</p></div>
+      <a class="btn" href="#/coding">${lastCode ? 'Start another' : 'Try a coding round'}</a>
+      ${lastCode ? `<a class="small" href="#/code-report/${lastCode.id}">Last round: ${lastCode.report.overall}, ${esc(lastCode.report.verdict.label.toLowerCase())}</a>` : ''}
+    </section>
 
     <div class="grid two" style="margin-top:16px">
       <article class="card go-card"><h2>Practise one question</h2><p class="muted">Pick from the question bank or bring your own. Try it again until it feels natural.</p><a class="btn" href="#/questions">Open question bank</a></article>

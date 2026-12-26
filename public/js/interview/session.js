@@ -1,12 +1,15 @@
 // The saved form of an interview, and what "don't keep my words" means for it.
+import { codingWithoutWords } from '../coding/grade.js';
 
 export const answerText = (item) => [...(item.turns || []), ...(item.followUps || []).flatMap((f) => f.turns || [])].map((t) => t.text).filter(Boolean).join(' ');
 
-export const hasWords = (session) => !!session.transcript || (session.items || []).some((it) => answerText(it) || it.ai || (it.attempts || []).some((a) => a.turns || a.ai));
+const codingWords = (session) => (session.items || []).some((it) => it.explanation || it.thinkAloud || it.complexityAnswer || it.ai);
+export const hasWords = (session) => (session.kind === 'coding' ? codingWords(session) : !!session.transcript || (session.items || []).some((it) => answerText(it) || it.ai || (it.attempts || []).some((a) => a.turns || a.ai)));
 
 // Keeps the questions, scores and the app's own advice. Removes everything the candidate said, and the follow-up questions
 // and AI notes too, because those quote it.
 export function withoutWords(session) {
+  if (session.kind === 'coding') return codingWithoutWords(session);
   const out = { ...session, transcript: null };
   if (session.items) {
     out.items = session.items.map((it) => {

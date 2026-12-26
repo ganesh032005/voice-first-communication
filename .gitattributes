@@ -6,3 +6,5 @@
 *.jpg binary
 # Third-party code: hide it from language stats and diffs.
 public/vendor/** linguist-vendored -diff
+*.wasm binary
+*.zip binary

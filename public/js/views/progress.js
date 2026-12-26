@@ -86,10 +86,10 @@ export function renderProgress(main, ctx) {
       <h2 id="h-hist">History</h2>
       <ul class="history">
         ${[...all].reverse().map((s) => {
-          const kind = s.kind === 'interview' ? (s.drill ? 'Single question' : 'Mock interview') : MODES[s.modeId]?.title || '';
-          return `<li><a href="#/${s.kind === 'interview' ? 'report' : 'review'}/${s.id}">
+          const kind = s.kind === 'interview' ? (s.drill ? 'Single question' : 'Mock interview') : s.kind === 'coding' ? `Coding round, ${s.items.length} problem${s.items.length === 1 ? '' : 's'}` : MODES[s.modeId]?.title || '';
+          return `<li><a href="#/${s.kind === 'interview' ? 'report' : s.kind === 'coding' ? 'code-report' : 'review'}/${s.id}">
           <span><strong>${esc(s.scenarioTitle)}</strong><br><span class="small muted">${esc(kind)} · ${fmtDate(s.startedAt)} · ${fmtClock(s.durationSeconds)}</span></span>
-          ${s.kind === 'interview' ? `<span class="score ${band(s.report.overall).tone}">${s.report.overall}</span>` : `<span class="pill">${averageScore(s.feedback)}/5</span>`}</a></li>`;
+          ${s.kind === 'interview' || s.kind === 'coding' ? `<span class="score ${band(s.report.overall).tone}">${s.report.overall}</span>` : `<span class="pill">${averageScore(s.feedback)}/5</span>`}</a></li>`;
         }).join('')}
       </ul>
     </section>`;

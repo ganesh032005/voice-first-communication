@@ -12,6 +12,7 @@ const cfg = require('./lib/config');
 const { AIError, createRegistry } = require('./lib/providers');
 const { SECURITY_HEADERS, HttpError, send, readJson, checkOrigin, createRateLimiter, clientKey } = require('./lib/http');
 const interview = require('./lib/interview');
+const coding = require('./lib/coding');
 const { conversationRequest, cleanReply } = require('./lib/conversation');
 
 const KEY = cfg.openai.key;
@@ -25,7 +26,11 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json',
   '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+  '.wasm': 'application/wasm', '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8',
 };
+// The code runner needs eval and WebAssembly to run what the candidate types. Only this worker gets them, never the page.
+const RUNNER = '/js/coding/worker.js';
+const RUNNER_CSP = "default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'";
 
 // Aborts the AI call when the browser goes away, so a cancelled request doesn't keep the model busy.
 function abortOnClose(res) {
@@ -129,6 +134,18 @@ async function handleEvaluate(req, res) {
     if (!review) return send(res, 422, { error: 'unusable', message: 'The AI review was not usable.' });
     send(res, 200, { ...review, provider: provider.id, model: (await provider.info()).model });
   } catch (e) { sendAIError(res, 'evaluate', e); }
+}
+
+// The candidate asked for a review of one coding problem: their code, the test results and what they said.
+async function handleCodeReview(req, res) {
+  const body = await readJson(req);
+  if (!String(body.code || '').trim() || String(body.code).length > 20_000 || !interview.clip(body.title, 120)) throw new HttpError(400, 'bad_request', 'The code and the problem are required.');
+  const provider = await providerFor(body);
+  try {
+    const review = coding.cleanReview(await provider.chat({ ...coding.reviewPrompt(body), signal: abortOnClose(res) }));
+    if (!review) return send(res, 422, { error: 'unusable', message: 'The AI review was not usable.' });
+    send(res, 200, { ...review, provider: provider.id, model: (await provider.info()).model });
+  } catch (e) { sendAIError(res, 'code-review', e); }
 }
 
 // ---------- Realtime (WebRTC SDP relay) ----------
@@ -297,13 +314,16 @@ function serveStatic(req, res, pathname) {
       if (!path.extname(urlPath)) return fs.readFile(path.join(cfg.PUBLIC, 'index.html'), (e2, html) => (e2 ? send(res, 404, 'Not found', 'text/plain') : writeFile(req, res, html, '.html')));
       return send(res, 404, 'Not found', 'text/plain');
     }
-    writeFile(req, res, data, path.extname(file));
+    writeFile(req, res, data, path.extname(file), urlPath);
   });
 }
 
-function writeFile(req, res, data, ext) {
+function writeFile(req, res, data, ext, urlPath = '') {
   const type = MIME[ext] || 'application/octet-stream';
   const headers = { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding' };
+  if (urlPath === RUNNER) headers['Content-Security-Policy'] = RUNNER_CSP;
+  // Bundled libraries never change for a given version, and Python's are large.
+  if (urlPath.startsWith('/vendor/')) headers['Cache-Control'] = 'public, max-age=604800';
   if (data.length > 1024 && /text|json|svg/.test(type) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
     data = zlib.gzipSync(data);
     headers['Content-Encoding'] = 'gzip';
@@ -317,6 +337,7 @@ const POST_ROUTES = {
   '/api/interview/questions': handleQuestions,
   '/api/interview/line': handleLine,
   '/api/interview/evaluate': handleEvaluate,
+  '/api/coding/review': handleCodeReview,
   '/api/session': handleSession,
   '/api/warmup': handleWarmup,
   '/api/reply': handleReply,
