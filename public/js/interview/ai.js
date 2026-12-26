@@ -31,14 +31,20 @@ export function warmUp(provider, conversation = {}) {
 
 const context = (setup, style) => ({ role: setup.role, company: setup.company, level: setup.level, style });
 
-// Words the live follow-ups. After two failures in a row it stops trying, so a struggling model can't slow the interview.
-export function createAsker({ provider, setup, style }) {
-  let failures = 0;
+// What the interviewer says next. After two failures in a row it stops trying, so a struggling model can't slow the interview.
+// A usage limit is different: it answers at once and may be over by the next question. onTrouble(limited) is called the first time.
+// If the backup AI answers instead, onSwitch is called once.
+export function createAsker({ provider, setup, style, onTrouble = () => {}, onSwitch = () => {} }) {
+  let failures = 0, unusable = 0, told = false, switched = false;
+  const tell = (limited) => { if (!told) { told = true; onTrouble(limited); } };
   return async (kind, payload) => {
     if (!provider || failures >= 2) return null;
-    const r = await post('/api/interview/line', { ...context(setup, style), provider: provider.id, kind, ...payload }, { timeoutMs: provider.local ? 10_000 : 7000 });
-    if (r.ok) { failures = 0; return r.data.text; }
-    if (r.status !== 422) failures++;
+    const r = await post('/api/interview/line', { ...context(setup, style), provider: provider.id, kind, ...payload }, { timeoutMs: provider.local ? 14_000 : 8000 });
+    if (r.ok && !switched && r.data.provider && r.data.provider !== provider.id) { switched = true; onSwitch(); }
+    if (r.ok) { failures = unusable = 0; return kind === 'next' ? r.data : r.data.text; }
+    if (r.status === 422) { if (++unusable >= 2) tell(false); return null; } // one bad reply can happen
+    if (r.status !== 429) failures++;
+    tell(r.status === 429);
     return null;
   };
 }

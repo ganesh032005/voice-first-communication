@@ -6,7 +6,7 @@ Clearspeak runs a mock interview by voice. An interviewer asks questions for you
 
 You need **Node.js 18 or newer** and **Chrome or Edge**. There is nothing to install.
 
-- **Windows:** double-click `start.cmd`. Your browser opens by itself.
+- **Windows:** double-click `start.cmd`. It opens in Chrome if you have it, and otherwise in your default browser.
 - **Any system:** run `node server.js`, then open http://localhost:3000.
 
 Allow the microphone when the browser asks. The first-run setup offers two things that are worth doing once:
@@ -20,8 +20,8 @@ You can change this later in **Settings**, under "Speech recognition".
 
 | Screen | What you can do |
 |---|---|
-| **Set up** | Choose the role, experience, type (full, behavioural, role knowledge or HR), length (3, 5 or 8 questions) and how demanding the interviewer is. Paste a job description or your résumé to get questions written for that job. |
-| **Interview** | Answer out loud. You can pause to think, say "repeat the question", "give me a moment" or "skip", and end with questions for the interviewer. Press **Done** to move on sooner, or type instead. Keys: `Space` done, `R` repeat, `S` skip, `M` mute, `P` pause, `T` type. |
+| **Set up** | Choose the role, experience, type (full, behavioural, role knowledge or HR), length (3, 5 or 8 questions) and how demanding the interviewer is. **Upload your résumé** (PDF or Word) and the interviewer asks about your projects, jobs and skills. You can also paste a job description. |
+| **Interview** | Answer out loud. The interviewer says back something you told them, asks about it, and then moves on. You can ask things too, such as "Do you mean at work or at college?" You can pause to think, say "repeat the question", "give me a moment" or "skip", and end with questions for the interviewer. Press **Done** to move on sooner, or type instead. Keys: `Space` done, `R` repeat, `S` skip, `M` mute, `P` pause, `T` type. |
 | **Report** | An overall score, the one to three things to work on next, and a review of every answer: what was missing, filler words, pace and length. With AI on, each answer also gets coaching notes and a stronger version. Try any question again and compare, or save the report as a PDF. |
 | **Question bank** | 77 questions with what interviewers look for. Practise one at a time and see your best score. |
 | **Progress** | Your scores over time. |
@@ -35,7 +35,10 @@ Scores measure how you communicate. They can't tell whether a technical answer i
 
 ## Turn on a free AI
 
-The app works without AI, using the question bank and ready-made follow-ups. AI adds questions for your exact role, follow-ups about what you just said, and written notes. Choose one in **Settings**.
+The app works without AI, using the question bank and ready-made follow-ups. AI makes it a conversation, and how good a conversation depends on the AI. Choose one in **Settings**.
+
+- **A capable AI** (Groq, Gemini, OpenAI, or an Ollama model of 3B or larger) leads the interview. It reacts to each answer, asks its next question from what you said, and moves to a new topic when one has been covered. If you add your résumé and the job description, it uses those too.
+- **A very small AI** (such as `gemma3:1b`) asks one simple follow-up about your answer. The main questions are planned beforehand.
 
 | Option | Cost | Where your answers go | Setup |
 |---|---|---|---|
@@ -46,16 +49,19 @@ The app works without AI, using the question bank and ready-made follow-ups. AI 
 
 To set a key, copy `.env.example` to `.env`, fill in the line, and restart. Keys stay on the server and never reach the browser.
 
-Online services are used only if you choose them in Settings or set `AI_PROVIDER`. If your choice is unavailable, the app uses its built-in coach and doesn't switch to another service.
+Online services are used only if you choose them in Settings or set `AI_PROVIDER`. If your choice is unavailable, the app uses its built-in coach and doesn't switch to another service, with one exception that you set yourself: `AI_BACKUP=gemini` lets Gemini take over while another online AI is over its limit. An online `AI_PROVIDER` without a key counts as not set.
+
+Free plans have limits per minute and per day. An interview uses about 15 to 30 requests. When a limit is reached, the app says so and goes on with the backup AI, or with built-in questions if there is none.
 
 **Which Ollama model?** The app picks the largest installed model that takes up at most 45% of your memory. On an 8 GB laptop that means a small one such as `gemma3:1b`, which is quick but writes simple notes and sometimes gets details wrong. With 16 GB you can use a larger one, such as `gemma3:4b`. Larger models usually write better notes, and so do the online ones.
 
-An AI on your computer writes its notes after a spoken interview, not during it, because speech recognition needs the processor. On an 8 GB laptop, the notes for three questions took about 50 seconds. You can read the rest of the report meanwhile.
+Coaching notes are written after the interview. Speech recognition needs your processor until then, and online services limit requests per minute. On an 8 GB laptop with an AI on the computer, the notes for three questions took about 50 seconds. You can read the rest of the report meanwhile.
 
 ## Privacy
 
-- Your profile, answers, scores and recordings are stored only in this browser. There is no account and no database, and the server doesn't log what you say.
+- Your profile, résumé, answers, scores and recordings are stored only in this browser. There is no account and no database, and the server doesn't log what you say.
 - **Speech recognition** is done by your browser. With "Online", Chrome and Edge send your audio to Google or Microsoft to turn it into text. With "This computer", your voice never leaves the computer, and the app never switches to the online service by itself.
+- **Your résumé file** is read in the browser and never leaves the computer. Email addresses, phone numbers and links are removed from its text. An online AI receives that text during an interview; a local one keeps it here.
 - Audio recording is off unless you turn it on. You can also turn off saving your words, which keeps only scores and advice.
 - Delete one interview from its report, or everything in Settings.
 
@@ -65,6 +71,7 @@ An AI on your computer writes its notes after a spoken interview, not during it,
 |---|---|
 | "No words are coming back" | In Settings, set **Speech recognition** to **This computer**. If you don't see that choice, update Chrome. You can type your answers meanwhile. |
 | It gets your words wrong | Use **This computer** as above, close other programs, and set **Your English** to the closest match, for example Indian English. A headset microphone helps a lot. |
+| "No text was found" in your résumé | The file is a scan or a picture. Export it again as PDF from Word, Google Docs or Canva, or paste the text. |
 | It moves on before you finish | In Settings, under "When you pause during an answer", choose **Wait longer**. |
 | The interviewer's voice sounds robotic | Pick another voice in Settings. Voices with "Natural" or "Google" in the name sound best. |
 | Follow-ups are slow | The local model is short of memory. Close other programs, use a smaller model, or choose Gemini or Groq. |
@@ -82,7 +89,7 @@ The app is made to run on your own computer, and listens only there. To put it o
 
 ## For developers
 
-Plain Node.js and browser JavaScript, with no dependencies and no build step. Run the tests with `npm test`.
+Plain Node.js and browser JavaScript, with nothing to install and no build step. The one library, Mozilla's PDF.js for reading résumés, is included. Run the tests with `npm test`.
 
 ```
 server.js                    pages and API routes
@@ -91,11 +98,13 @@ lib/providers.js             Ollama, Gemini, Groq and OpenAI
 lib/interview.js             prompts, and checks on everything the AI returns
 lib/conversation.js          requests and replies for conversation practice
 lib/http.js                  security headers, origin check, rate limit
-public/js/interview/         question bank, interview flow, scoring, AI calls
+public/js/interview/         question bank, interview flow, saying back answers, scoring, AI calls
+public/js/resume.js          reads a résumé (PDF, Word, text)
 public/js/voice-browser.js   speech recognition and speech, with turn-taking
 public/js/voice-realtime.js  OpenAI live voice, for conversation practice
 public/js/views/             one file per screen
+public/vendor/pdfjs/         PDF.js, unchanged
 test/                        interview logic, voice engine, server and AI checks
 ```
 
-The interview is run by rules, and AI only writes the wording. Every AI step has a time limit and a built-in replacement, so a slow or missing model never stops an interview.
+Rules decide how long the interview and each topic can be. Within that, a capable AI chooses the questions; a small one only words the follow-ups. Every AI step has a time limit and a built-in replacement, so a slow or missing model never stops an interview.

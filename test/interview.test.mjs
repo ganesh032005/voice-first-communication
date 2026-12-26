@@ -123,6 +123,8 @@ test('requests to the interviewer are told apart from answers', () => {
   assert.equal(classify('Give me a moment to think'), 'think');
   assert.equal(classify('Can we skip this one'), 'skip');
   assert.equal(classify('I don\'t know'), 'unsure');
+  assert.equal(classify('Do you mean at college or at work'), 'clarify');
+  assert.equal(classify('Can I talk about a college project'), 'clarify');
   assert.equal(classify('I was responsible for the next release and I had to repeat the tests every single night before we could ship it'), null);
   assert.equal(classify('My greatest strength is patience'), null);
 });
@@ -270,4 +272,116 @@ test('coaching notes wait while they are on hold, and none are lost', async () =
     stuck = false; queue.resume(); await settle();
     assert.deepEqual([sent, done, queue.pending], [['one', 'one', 'two'], ['q1', 'q2'], 0]);
   } finally { globalThis.fetch = realFetch; }
+});
+
+test('the interviewer says back what the candidate said, in their own words', async () => {
+  const { echo } = await import('../public/js/interview/echo.js');
+  assert.equal(echo('I read the logs and I found the cause so I added a connection pool for my team'), 'So you added a connection pool for your team.');
+  assert.equal(echo('last summer I worked as an intern I build four services and I cut the response time by 30% I want this role', { n: 1 }), 'You said you cut the response time by 30%.');
+  assert.equal(echo('I read the logs and I found that we opened a new connection for every order and so I added a connection pool As a result failures dropped'), 'So you added a connection pool.');
+  assert.doesNotMatch(echo('I found that we opened a new connection for every order'), /^So you opened/, 'finding a mistake is not making it');
+  assert.equal(echo('I read about your payment platform and I built it'), 'So you read about our payment platform.');
+  for (const nothing of ['yes it was good', 'I don\'t know much about that but I can learn', 'I think so', '']) assert.equal(echo(nothing), '');
+  const used = new Set(), text = 'I added a connection pool';
+  assert.notEqual(echo(text, { used }), '');
+  assert.equal(echo(text, { used }), '', 'never the same thing twice');
+});
+
+test('with AI, a complete answer gets a reaction and a follow-up before the next question', async () => {
+  const asked = [];
+  const flow = new InterviewFlow({ questions: plan, hasAI: true, ask: async (kind, p) => { asked.push([kind, p.echo, p.turns.length]); return `${p.echo} What was the hardest part?`; } });
+  assert.match(await turn(flow, INTRO), /^So you .+\. What was the hardest part\?$/);
+  assert.equal(flow.lastAsked, 'What was the hardest part?', 'Repeat says only the question');
+  assert.match(await turn(flow, 'The search was slow because of the database so I added an index and I tested it with twelve students in the library.'), /^You said you .+\. Good, thank you\. Let's talk about something else\. Describe a hard problem you solved\.$/);
+  assert.deepEqual([asked.length, asked[0][0], asked[0][2]], [1, 'followup', 2]);
+  assert.match(await turn(flow, 'Can I talk about a college project'), /^Yes, that's fine\./);
+  assert.match(await turn(flow, 'Do you mean at college or at work'), /^Either is fine/);
+  assert.equal(flow.items[1].turns.length, 0, 'asking back is not an answer');
+  flow.phase = 'closing';
+  assert.match(await turn(flow, 'I read about your payment platform and it was interesting'), /anything you'd like to ask me\?$/);
+});
+
+test('a capable AI leads: each question comes from the answers, within the length of the interview', async () => {
+  const asked = [];
+  let step = (p) => ({ reaction: `Reaction ${asked.length}.`, move: p.move === 'follow_up' ? 'follow_up' : 'new_topic', question: `Led question ${asked.length}?` });
+  const flow = new InterviewFlow({ setup: { resume: 'My résumé' }, questions: plan, difficulty: 'medium', hasAI: true, strong: true,
+    ask: async (kind, p) => { asked.push([kind, p]); return kind === 'next' ? step(p) : kind === 'react' ? 'That makes sense.' : null; } });
+  assert.match(flow.opener(), /ask more about what you tell me/);
+
+  assert.equal(await turn(flow, INTRO), 'Reaction 1. Led question 1?');
+  assert.deepEqual([asked[0][1].move, asked[0][1].resume, asked[0][1].turns.map((t) => t.role)], ['follow_up', 'My résumé', ['coach', 'user']]);
+  assert.equal(flow.lastAsked, 'Led question 1?', 'Repeat says only the question');
+  assert.match(await turn(flow, 'Can you repeat the question'), /Led question 1\?$/);
+
+  assert.equal(await turn(flow, 'I chose it because the logs showed where the time went, and the cache was the quickest thing to add before the demo.'), 'Reaction 2. Led question 2?');
+  assert.equal(asked[1][1].turns.length, 4, 'a request to repeat is not part of the conversation');
+  assert.deepEqual([flow.index, flow.items[1].question, flow.items[1].tailored], [1, 'Led question 2?', true], 'the next topic is the one the AI asked');
+
+  // Not knowing gets help. If the AI then fails, or asks the same thing again, a built-in line is used.
+  await turn(flow, 'I don\'t know');
+  assert.deepEqual([asked[2][1].unsure, asked[2][1].move], [true, plan.length > 2 ? 'either' : 'follow_up']);
+  step = () => null;
+  assert.match(await turn(flow, 'I once fixed a slow search in our college library app.'), /\?$/);
+  step = () => ({ reaction: '', move: 'follow_up', question: 'Led question 1?' });
+  assert.doesNotMatch(await turn(flow, 'I added an index and then I measured it again with my friends.'), /Led question 1/);
+
+  // It always ends.
+  step = () => ({ reaction: 'Okay.', move: 'follow_up', question: `Another question number ${asked.length}?` });
+  for (let i = 0; i < 30 && flow.phase === 'question'; i++) await turn(flow, 'I measured it and then I explained the numbers to my team.');
+  assert.equal(flow.phase, 'closing');
+  assert.ok(flow.items.every((i) => i.followUps.length <= 3));
+});
+
+test('the candidate is told once when the AI cannot lead, and a usage limit does not switch it off', async () => {
+  const { createAsker } = await import('../public/js/interview/ai.js');
+  const real = globalThis.fetch;
+  let status = 429, sent = 0;
+  globalThis.fetch = async () => { sent++; return new Response(JSON.stringify({ question: 'Why?', text: 'x' }), { status }); };
+  try {
+    const told = [];
+    const ask = createAsker({ provider: { id: 'groq' }, setup: {}, onTrouble: (limited) => told.push(limited) });
+    for (let i = 0; i < 4; i++) assert.equal(await ask('next', {}), null);
+    status = 200;
+    assert.equal((await ask('next', {})).question, 'Why?');
+    assert.deepEqual([sent, told], [5, [true]]);
+
+    const other = [];
+    const ask2 = createAsker({ provider: { id: 'groq' }, setup: {}, onTrouble: (limited) => other.push(limited) });
+    status = 422;
+    await ask2('next', {});
+    assert.deepEqual(other, []);
+    await ask2('next', {});
+    assert.deepEqual(other, [false]);
+
+    let switches = 0;
+    const ask3 = createAsker({ provider: { id: 'groq' }, setup: {}, onSwitch: () => { switches++; } });
+    globalThis.fetch = async () => new Response(JSON.stringify({ question: 'Why?', provider: 'gemini' }));
+    await ask3('next', {}); await ask3('next', {});
+    assert.equal(switches, 1);
+  } finally { globalThis.fetch = real; }
+});
+
+// A ZIP archive with one uncompressed file, as Word would name it.
+function zipOf(name, text) {
+  const n = new TextEncoder().encode(name), d = new TextEncoder().encode(text);
+  const local = new DataView(new ArrayBuffer(30)), entry = new DataView(new ArrayBuffer(46)), end = new DataView(new ArrayBuffer(22));
+  local.setUint32(0, 0x04034b50, true); local.setUint16(26, n.length, true);
+  entry.setUint32(0, 0x02014b50, true); entry.setUint32(20, d.length, true); entry.setUint16(28, n.length, true);
+  end.setUint32(0, 0x06054b50, true); end.setUint16(10, 1, true); end.setUint32(16, 30 + n.length + d.length, true);
+  return new Blob([local.buffer, n, d, entry.buffer, n, end.buffer]);
+}
+
+test('a Word résumé is read, and contact details are removed', async () => {
+  const { readResume, tidyResume, ResumeError } = await import('../public/js/resume.js');
+  const p = (t) => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`;
+  const xml = `<w:document>${p('Priya Sample')}${p('priya@example.com | +91 98765 43210 | linkedin.com/in/priya')}${p('Java Intern, Quick &amp; Bite, 2021 - 2025')}${p('Cut the menu response time by 30% with a Redis cache')}${p('LibTrack, a library app for four hundred students at my college')}<w:instrText>PAGE</w:instrText></w:document>`;
+  const text = await readResume(zipOf('word/document.xml', xml));
+  assert.equal(text, 'Priya Sample\nJava Intern, Quick & Bite, 2021 - 2025\nCut the menu response time by 30% with a Redis cache\nLibTrack, a library app for four hundred students at my college');
+  assert.equal(tidyResume('Worked 2019 - 2021, 2021 - 2023\nCall (044) 2345-6789 0'), 'Worked 2019 - 2021, 2021 - 2023\nCall');
+
+  const fails = (blob, why) => assert.rejects(readResume(blob), (e) => e instanceof ResumeError && why.test(e.message));
+  await fails(zipOf('other.xml', 'x'), /could not be read/);
+  await fails(new Blob([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 1])]), /older Word file/);
+  await fails(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0])]), /can't be read/);
+  await fails(new Blob(['Priya']), /No text was found/);
 });

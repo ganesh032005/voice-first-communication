@@ -26,7 +26,7 @@ export function renderSettings(main, ctx) {
       <p class="muted">The AI writes questions for your role, asks follow-ups and adds notes to your answers. Scores are always calculated on this device.</p>
       <div class="providers" role="radiogroup" aria-label="AI interviewer">
         ${ai.providers.map((x) => `<label class="provider ${x.available ? '' : 'off'}"><input type="radio" name="ai" value="${x.id}" ${chosen === x.id ? 'checked' : ''} ${x.available ? '' : 'disabled'}>
-          <span><strong>${esc(x.label)}</strong><span>${esc(x.available ? `${x.note} Model: ${x.model}.` : x.reason || 'Not available.')}</span></span></label>`).join('')}
+          <span><strong>${esc(x.label)}</strong><span>${esc(x.available ? `${x.note} Model: ${x.model}.${x.backup ? ` When it reaches its limit, ${x.backup.label} takes over. ${x.backup.note}` : ''}` : x.reason || 'Not available.')}</span></span></label>`).join('')}
         <label class="provider"><input type="radio" name="ai" value="none" ${chosen === 'none' ? 'checked' : ''}>
           <span><strong>Built-in coach only</strong><span>No AI. Uses the question bank and ready-made follow-ups.</span></span></label>
       </div>

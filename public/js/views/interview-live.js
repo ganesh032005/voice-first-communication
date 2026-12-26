@@ -24,6 +24,8 @@ const STATE_TEXT = {
   ended: ['Interview finished', ''],
 };
 
+const FILLERS = ['Okay.', 'I see.', 'Right.', 'Mm, okay.', 'Got it.'];
+
 export function renderInterviewLive(main, ctx) {
   const plan = ctx.pendingInterview;
   if (!plan) { location.replace('#/interview'); return undefined; }
@@ -37,7 +39,7 @@ export function renderInterviewLive(main, ctx) {
   const capEls = new Map();
   const queued = new Set();
   let questions = plan.questions;
-  let engine, flow, queue, recorder, timerId, rafId, startedAt, activeMs = 0, notesWait = false, paused = false, ended = false, handedOver = false;
+  let engine, flow, queue, recorder, timerId, rafId, startedAt, activeMs = 0, fillerNo = 0, notesWait = false, paused = false, ended = false, handedOver = false;
 
   if (drill) start(); else lobby();
 
@@ -47,11 +49,12 @@ export function renderInterviewLive(main, ctx) {
     const minutes = LENGTHS.find((l) => l.count === count)?.minutes || count * 2;
     const support = browserSpeechSupport();
     const personal = setup.jd || setup.resume;
-    const want = !provider ? 0 : personal || !provider.local ? Math.min(4, count - 1) : Math.max(1, Math.ceil(count / 2) - 1);
+    // A capable AI asks from the answers, so it needs no questions written beforehand.
+    const want = !provider || provider.strong ? 0 : personal || !provider.local ? Math.min(4, count - 1) : Math.max(1, Math.ceil(count / 2) - 1);
     main.innerHTML = `
       <section class="narrow lobby">
         <h1 tabindex="-1">${esc(setup.role || 'Mock')} interview</h1>
-        <p class="lead">${count} questions, about ${minutes} minutes. Answer out loud, as you would in the real thing.</p>
+        <p class="lead">${provider?.strong ? `${count} topics with follow-up questions, about ${Math.round(minutes * 1.5)} minutes.` : `${count} questions, about ${minutes} minutes.`} Answer out loud, as you would in the real thing.</p>
         ${support.recognition ? '' : '<p class="notice wide">This browser can\'t turn speech into text. Open this page in Chrome or Edge to answer by voice. You can still type your answers here.</p>'}
         ${navigator.onLine === false && support.recognition && !profile.localSpeech ? '<p class="notice wide">You seem to be offline. Speech recognition needs an internet connection.</p>' : ''}
         <div class="card stack">
@@ -61,7 +64,7 @@ export function renderInterviewLive(main, ctx) {
             <li>Good answers to big questions usually last one to two minutes.</li>
           </ul>
           <div>${micCheckHTML}</div>
-          <p class="small muted" data-tailor aria-live="polite" style="margin:0">${want ? 'Writing questions for your role…' : 'Questions come from the built-in bank for your role.'}</p>
+          <p class="small muted" data-tailor aria-live="polite" style="margin:0">${want ? 'Writing questions for your role…' : provider?.strong ? `The questions follow from your answers${setup.resume ? ' and your résumé' : ''}. ${esc(provider.label)} reads what you say, as text, to ask them.${provider.backup ? ` If it reaches its limit, ${esc(provider.backup.label)} takes over.` : ''}` : 'Questions come from the built-in bank for your role.'}</p>
         </div>
         <div class="row between">
           <a class="btn ghost" href="#/interview">Change setup</a>
@@ -128,13 +131,17 @@ export function renderInterviewLive(main, ctx) {
       </section>`;
 
     warmUp(provider);
-    const asker = createAsker({ provider, setup, style: profile.difficulty });
+    const asker = createAsker({ provider, setup, style: profile.difficulty, onTrouble: (limited) => showNotice(limited
+      ? `${provider.label} has reached its usage limit for now. The interview goes on with built-in questions until it answers again.`
+      : `${provider.label} isn't giving usable answers, so some questions come from the built-in list.`),
+      onSwitch: () => showNotice(`${provider.label} has reached its limit for now, so ${provider.backup?.label || 'the backup AI'} takes over. Your answers are sent there meanwhile.`) });
     // An AI on this computer needs the whole processor, and then words of a spoken answer get lost. So its notes wait until
     // the interview is over, unless the answers are typed.
-    notesWait = !!provider?.local && browserSpeechSupport().recognition;
+    // Online services limit requests per minute, and those are needed for the conversation.
+    notesWait = !!provider && (!provider.local || browserSpeechSupport().recognition);
     queue = provider ? new ReviewQueue({ provider, setup, held: notesWait }) : null;
     flow = new InterviewFlow({
-      setup, questions, drill: !!drill, difficulty: profile.difficulty, name: profile.name || '', hasAI: !!provider,
+      setup, questions, drill: !!drill, difficulty: profile.difficulty, name: profile.name || '', hasAI: !!provider, strong: !!provider?.strong,
       // The interviewer goes first: background coaching notes step aside while it needs the AI.
       ask: async (kind, payload) => { queue?.hold(); try { return await asker(kind, payload); } finally { if (!notesWait) queue?.resume(); } },
     });
@@ -142,6 +149,7 @@ export function renderInterviewLive(main, ctx) {
     let first = true;
     engine = new BrowserEngine({
       halfDuplex: true,
+      filler: provider ? () => FILLERS[fillerNo++ % FILLERS.length] : null,
       isCommand: (t) => (flow.phase === 'question' ? !!classify(t) : words(t).length <= 5),
       getReply: async () => {
         if (first) { first = false; return { text: flow.opener(), commit: showQuestion }; }
@@ -152,7 +160,7 @@ export function renderInterviewLive(main, ctx) {
     engine.on('state', setState);
     engine.on('caption', renderCaption);
     engine.on('notice', showNotice);
-    engine.on('recognition-lost', () => { setTypeMode(true); startNotes(); });
+    engine.on('recognition-lost', () => { setTypeMode(true); if (provider?.local) startNotes(); });
     engine.on('silence', showSilence);
     engine.on('spoken', () => { if (flow.phase === 'done') end(); });
     engine.on('turn', (t) => { turns.push(t); if (t.role === 'user') flow.recordTurn(t); });
@@ -166,7 +174,7 @@ export function renderInterviewLive(main, ctx) {
     startedAt = Date.now();
     await engine.start({ speed: profile.speed, accent: profile.accent, lang: speechLangOf(profile), local: profile.localSpeech, browserVoice: profile.browserVoice, silenceMs: PATIENCE_MS[profile.patience] || PATIENCE_MS.normal });
     if (ended) return;
-    if (engine.noMic) { setTypeMode(true); startNotes(); }
+    if (engine.noMic) { setTypeMode(true); if (provider?.local) startNotes(); }
     if (profile.recordAudio) { recorder = new SessionRecorder(); if (!recorder.start(engine.getStreams().mic)) recorder = null; }
     let last = Date.now();
     timerId = setInterval(() => { const now = Date.now(); if (!paused) activeMs += now - last; last = now; tick(); }, 250);

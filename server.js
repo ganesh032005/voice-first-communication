@@ -22,7 +22,7 @@ const startedAt = Date.now();
 
 const VOICES = ['marin', 'cedar', 'coral', 'sage', 'ash', 'verse', 'alloy', 'ballad', 'echo', 'shimmer'];
 const MIME = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json',
   '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
 };
@@ -39,7 +39,7 @@ function sendAIError(res, where, e) {
   if (e.code === 'aborted') return;
   console.warn(`[${where}] ${e.code || 'error'}: ${String(e.message).slice(0, 160)}`);
   if (!(e instanceof AIError)) return send(res, 500, { error: 'server' });
-  send(res, AI_STATUS[e.code] || 502, { error: e.code, message: e.message.slice(0, 200) });
+  send(res, AI_STATUS[e.code] || 502, { error: e.code, message: e.message.slice(0, 200) }, undefined, e.retryAfter ? { 'Retry-After': String(e.retryAfter) } : {});
 }
 
 async function providerFor(body) {
@@ -90,21 +90,34 @@ async function handleQuestions(req, res) {
 
 async function handleLine(req, res) {
   const body = await readJson(req);
+  if (body.kind === 'next') return handleNext(body, res);
   const p = interview.linePrompt(body.kind, body);
   if (!p) throw new HttpError(400, 'bad_request', 'Unknown kind of line.');
   const provider = await providerFor(body);
   try {
-    const text = interview.cleanLine(body.kind, await provider.chat({ ...p, signal: abortOnClose(res) }));
+    const signal = abortOnClose(res);
+    const small = body.kind === 'followup' && !(await provider.info()).strong;
+    const text = interview.cleanLine(body.kind, small ? `${await provider.chat({ ...interview.smallFollowup(body), signal })}?` : await provider.chat({ ...p, signal }));
     if (!text) return send(res, 422, { error: 'unusable', message: 'The AI answer was not usable.' });
     send(res, 200, { text, provider: provider.id });
   } catch (e) { sendAIError(res, 'line', e); }
+}
+
+// A capable AI leads the interview: it reacts to the answer and decides what to ask next.
+async function handleNext(body, res) {
+  const provider = await providerFor(body);
+  try {
+    const next = interview.cleanNext(await provider.chat({ ...interview.nextPrompt(body), signal: abortOnClose(res) }), body);
+    if (!next) return send(res, 422, { error: 'unusable', message: 'The AI answer was not usable.' });
+    send(res, 200, { ...next, provider: provider.id });
+  } catch (e) { sendAIError(res, 'next', e); }
 }
 
 async function handleEvaluate(req, res) {
   const body = await readJson(req);
   if (!interview.clip(body.question, 500) || !interview.clip(body.answer, 4000)) throw new HttpError(400, 'bad_request', 'A question and an answer are required.');
   const provider = await providerFor(body);
-  const { strong, model } = await provider.info();
+  const { strong } = await provider.info();
   try {
     const signal = abortOnClose(res);
     let review;
@@ -114,7 +127,7 @@ async function handleEvaluate(req, res) {
       review = interview.cleanNotes(tip, await provider.chat({ ...interview.rewritePrompt(body), signal }), body);
     }
     if (!review) return send(res, 422, { error: 'unusable', message: 'The AI review was not usable.' });
-    send(res, 200, { ...review, provider: provider.id, model });
+    send(res, 200, { ...review, provider: provider.id, model: (await provider.info()).model });
   } catch (e) { sendAIError(res, 'evaluate', e); }
 }
 
@@ -336,10 +349,19 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 30_000;
 server.headersTimeout = 15_000;
 
-// "node server.js --open" also opens the app in the default browser.
+// "node server.js --open" also opens the app. On Windows it prefers Chrome, which can recognise speech on the computer itself,
+// and otherwise uses the default browser.
+function browserCommand(address, { platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+  if (platform === 'darwin') return ['open', [address]];
+  if (platform !== 'win32') return ['xdg-open', [address]];
+  const chrome = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean)
+    .map((dir) => path.win32.join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe')).find((file) => exists(file));
+  return chrome ? [chrome, [address]] : ['cmd', ['/c', 'start', '', address]];
+}
+// Detached, because Windows would otherwise close the browser together with the app.
 function openBrowser(address) {
-  const [cmd, args] = { win32: ['cmd', ['/c', 'start', '', address]], darwin: ['open', [address]] }[process.platform] || ['xdg-open', [address]];
-  spawn(cmd, args, { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+  const [cmd, args] = browserCommand(address);
+  spawn(cmd, args, { stdio: 'ignore', windowsHide: true, detached: true }).on('error', () => {}).unref();
 }
 
 async function alreadyRunning() {
@@ -390,4 +412,4 @@ function start() {
 
 if (require.main === module) start();
 
-module.exports = { buildRealtimeSession, FEEDBACK_SCHEMA, server };
+module.exports = { buildRealtimeSession, FEEDBACK_SCHEMA, server, browserCommand };

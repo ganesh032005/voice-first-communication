@@ -385,3 +385,32 @@ test('the microphone check tells words, sound, silence and a blocked microphone 
   micBlocked = true;
   assert.match((await run()).join(), /^blocked,/);
 });
+
+test('a word or two fills the wait for a slow reply, and is not part of the conversation', async () => {
+  let wait = 0;
+  const { engine, log } = await begin({ filler: () => 'I see.', getReply: () => new Promise((r) => { setTimeout(() => r('What did you learn from it?'), wait); }) });
+  await untilListening(engine);
+  wait = 3000;
+  await speak('I built four services in Java for a food delivery company');
+  await pass(2600 + 1500);
+  assert.equal(synth.spoken.at(-1), 'I see.');
+  assert.equal(rec.running, true, 'listening again while the reply is prepared');
+  await untilListening(engine);
+  assert.equal(synth.spoken.at(-1), 'What did you learn from it?');
+  assert.ok(!log.turns.some((t) => t.text === 'I see.'));
+
+  wait = 100; // a quick reply needs no filler
+  const before = synth.spoken.length;
+  await speak('I learned to measure before I change anything in the code');
+  await pass(2600 + 500);
+  await untilListening(engine);
+  assert.deepEqual(synth.spoken.slice(before), ['What did you learn from it?']);
+
+  wait = 5000; // still talking: the interviewer stays quiet
+  await speak('My strongest skill is explaining hard things in simple words');
+  await pass(2600 + 200);
+  const count = synth.spoken.length;
+  await speak('and I also enjoy teaching other people');
+  assert.equal(synth.spoken.length, count);
+  engine.stop();
+});

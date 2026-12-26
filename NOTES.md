@@ -1,6 +1,6 @@
 # What's left
 
-As of 23 December 2026. The app runs and all 76 automated tests pass (`npm test`). These points are still open, most important first.
+As of 25 December 2026. The app runs and all 86 automated tests pass (`npm test`). These points are still open, most important first.
 
 ## 1. Try it with a real voice
 
@@ -17,10 +17,13 @@ In a fresh Chrome profile without the download, "Online" returned only a few wor
 
 ## 3. Not tried yet
 
-- Gemini and Groq with real keys. They were tested only against stand-ins.
+- A spoken interview with the real Groq. Real Groq was tried with typed, made-up answers, and the spoken one used a stand-in.
 - A spoken interview with real speech recognition in Microsoft Edge. All of them were held in Chrome.
 
 ## Good to know
 
+- **Résumé upload** was tried with files made by Word and Chrome, including two columns. Résumés from Canva, Google Docs and LaTeX have not been tried.
 - **Words went missing** when the local AI wrote coaching notes while someone was speaking. Notes now wait until the interview is over, and they pause during any other practice. In the full spoken interview after that change, no words were lost.
+- **Groq's limits** for `gpt-oss-120b` were 10 requests a minute, 100 a day and 8,000 tokens a minute in its documentation (December 2026, paid plan; the free plan may be lower). That is why there is one request per answer, and why notes wait until the end.
+- **Gemini:** on 25 December 2026 the larger models were overloaded and did not answer in time. `gemini-flash-lite-latest` answered in 1 to 2 seconds, so it is the default. It takes over when Groq reaches its limit (`AI_BACKUP` in `.env`).
 - `gemma3:1b` is quick but simple, and sometimes misreads an answer.

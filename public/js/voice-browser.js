@@ -12,7 +12,7 @@ const ANDROID = /Android/i.test(UA);
 const APPLE = /iP(hone|ad|od)/i.test(UA) || (/Safari/i.test(UA) && !/Chrome|Chromium|Edg/i.test(UA));
 const SILENCE_MS = { easy: 1800, medium: 1200, hard: 850 };
 // Interview answers contain thinking pauses, so the wait is much longer than in small talk.
-export const PATIENCE_MS = { quick: 1600, normal: 2600, relaxed: 4200 };
+export const PATIENCE_MS = { quick: 1500, normal: 2100, relaxed: 4200 };
 
 export const browserSpeechSupport = () => ({ recognition: !!SR, synthesis: 'speechSynthesis' in window });
 
@@ -132,12 +132,14 @@ export class BrowserEngine extends Emitter {
   // getReply(history, { wrapUp }) resolves to a string, or to { text, commit } where commit() runs only if the line is spoken.
   // halfDuplex: stop listening while the coach talks. No voice interruptions, but the coach can never hear itself.
   // isCommand(text): short requests ("repeat that") that should be answered without the usual wait.
-  constructor({ getReply, halfDuplex = false, isCommand = null }) {
+  // filler(): a word or two, such as "I see.", said when a reply takes a moment. Not part of the conversation's record.
+  constructor({ getReply, halfDuplex = false, isCommand = null, filler = null }) {
     super();
     this.kind = 'browser';
     this.getReply = getReply;
     this.halfDuplex = halfDuplex;
     this.isCommand = isCommand;
+    this.filler = filler;
     this.history = [];
     this.interruptions = 0;
     this.muted = false;
@@ -355,10 +357,36 @@ export class BrowserEngine extends Emitter {
     if (!this.active) return;
     const seq = ++this.replySeq;
     this.setState('thinking');
-    const reply = await this.safeReply();
+    const reply = await this.whileWaiting(this.safeReply(), seq);
     // The user started talking again, or a newer reply is on its way: drop this one.
     if (!this.active || this.userStart || seq !== this.replySeq) return;
     await this.deliver(reply, seq);
+  }
+
+  async whileWaiting(reply, seq) {
+    let murmur = null;
+    const timer = this.filler ? setTimeout(() => {
+      if (this.active && !this.userStart && !this.paused && seq === this.replySeq) murmur = this.murmur(this.filler());
+    }, 600) : 0;
+    const result = await reply;
+    clearTimeout(timer);
+    await murmur;
+    return result;
+  }
+  murmur(text) {
+    if (!text || !('speechSynthesis' in window)) return null;
+    return new Promise((resolve) => {
+      let over = false;
+      const end = () => { if (over) return; over = true; clearTimeout(guard); this.lastCoachEnd = Date.now(); this.holdRec(false); resolve(); };
+      const guard = setTimeout(end, 2500);
+      const u = (this.murmuring = new SpeechSynthesisUtterance(text));
+      if (this.voice) u.voice = this.voice;
+      u.lang = this.voice?.lang || this.accent;
+      u.rate = this.rate;
+      u.onend = u.onerror = end;
+      this.holdRec(true);
+      speechSynthesis.speak(u);
+    });
   }
 
   async deliver(reply, seq) {

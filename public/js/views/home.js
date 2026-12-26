@@ -31,7 +31,7 @@ export function renderHome(main, ctx) {
             <datalist id="roles">${roleOptions()}</datalist></label>
           <button class="btn primary large">Start interview</button>
         </div>
-        <p class="small muted" style="margin:10px 0 0">${esc(type.label)}, ${length.count} questions, about ${length.minutes} minutes. <a href="#/interview">Change setup</a></p>
+        <p class="small muted" style="margin:10px 0 0">${esc(type.label)}, ${length.count} ${provider?.strong ? 'topics' : 'questions'}, about ${Math.round(length.minutes * (provider?.strong ? 1.5 : 1))} minutes${setup.resume ? ', with questions about your résumé' : ''}. <a href="#/interview">${setup.resume ? 'Change setup' : 'Upload your résumé or change setup'}</a></p>
       </form>
     </section>
 
@@ -65,7 +65,7 @@ export function renderHome(main, ctx) {
     ${rec.kind === 'followup' ? `<section class="card tint row between" style="margin-top:16px"><div style="flex:1;min-width:240px"><strong>${esc(rec.scenario.title)}</strong><p class="small" style="margin:4px 0 0">${esc(rec.reason)} ${esc(rec.scenario.brief)}</p></div><button class="btn" data-start-rec>Start, ${rec.minutes} min</button></section>` : ''}
 
     <p class="small muted" style="margin-top:28px">${!ctx.status.ai ? 'Looking for an AI on this computer…' : `${provider
-      ? `AI: ${esc(provider.label)}, ${esc(provider.model)}. ${provider.local ? 'It runs on this computer, so your answers aren\'t sent to an online AI.' : esc(provider.note)}`
+      ? `AI: ${esc(provider.label)}, ${esc(provider.model)}. ${provider.local ? 'It runs on this computer, so your answers aren\'t sent to an online AI.' : `${esc(provider.note)}${provider.backup ? ` When it reaches its limit, ${esc(provider.backup.label)} takes over.` : ''}`}`
       : 'The built-in coach is in use.'} <a href="#/settings">${provider ? 'Change' : 'Turn on a free AI'}</a>`}</p>`;
 
   main.querySelector('[data-quick]').addEventListener('submit', (e) => {
